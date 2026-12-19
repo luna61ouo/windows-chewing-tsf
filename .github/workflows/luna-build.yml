@@ -1,0 +1,12 @@
+name: Luna Build (unsigned MSI)
+
+# Fork-only helper: build the binaries and an unsigned installer on demand.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+    with:
+      nightly: true
+      package: true
