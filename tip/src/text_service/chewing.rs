@@ -22,7 +22,10 @@ use chewing::input::keymap::{
 use chewing::input::keysym::{Keysym, SYM_CAPSLOCK, SYM_LEFTSHIFT, SYM_RIGHTSHIFT, SYM_SPACE};
 use chewing::input::{KeyState, KeyboardEvent, keycode, keysym};
 use chewing::zhuyin::Syllable;
+use chewing::input::keymap::{QWERTY_MAP, map_ascii};
 use chewing_tip_core::config::{ChewingTsfConfig, Config, in_msix};
+
+use super::mixed::{MixedAction, MixedComposer};
 use chewing_tip_core::shell::{migrate_user_dir, open_url, should_migrate_user_dir};
 use log::{debug, error, info};
 use scoped_error::impl_context_error;
@@ -180,6 +183,8 @@ pub(super) struct ChewingTextService {
     candidate_list: Option<ComObject<CandidateList>>,
     composition: Rc<RefCell<Option<ITfComposition>>>,
     pending_edit: Weak<RefCell<Option<CompositionString>>>,
+    /// 中英混打的英文緩衝區（enable_mixed_input）
+    mixed: MixedComposer,
 }
 
 impl ChewingTextService {
@@ -325,6 +330,7 @@ impl ChewingTextService {
             composition: Default::default(),
             pending_edit: Weak::new(),
             pending_lang_mode_change: Cell::new(false),
+            mixed: Default::default(),
         };
 
         if let Err(error) = cts.init_openclose(tid) {
@@ -355,6 +361,7 @@ impl ChewingTextService {
     pub(super) fn on_kill_focus(&mut self, context: Option<ITfContext>) {
         debug!("on_kill_focus");
         self.has_focus = false;
+        self.mixed.reset();
         if self.is_composing()
             && let Some(context) = context
         {
@@ -556,6 +563,10 @@ impl ChewingTextService {
         }
         let mut evt = ev.to_keyboard_event(self.keymap);
         debug!(evt:?; "on_keydown");
+
+        if let Some(handled) = self.handle_mixed_input(context, &evt)? {
+            return Ok(handled);
+        }
 
         // Handle keybindings
         // FIXME: refactor this
@@ -903,6 +914,7 @@ impl ChewingTextService {
     // SAFETY: this method must not cause TSF callback reentrant
     pub(super) fn on_composition_terminated_tail(&mut self) -> Result<()> {
         debug!(has_focus=self.has_focus; "on_composition_terminated_tail");
+        self.mixed.reset();
         if self.candidate_list.is_some() {
             self.hide_candidates();
         }
@@ -1042,7 +1054,9 @@ impl ChewingTextService {
         let mut composition_buf = String::new();
         let mut segments = vec![];
         let cursor = self.chewing_editor.cursor();
-        let bopomofo = self.chewing_editor.syllable_buffer_display();
+        // Mixed input: the pending English is shown right after the (empty) bopomofo buffer
+        let mixed_len = self.mixed.pending().chars().count();
+        let bopomofo = self.chewing_editor.syllable_buffer_display() + self.mixed.pending();
         let bopomofo_len = bopomofo.chars().count();
         let mut need_push_bopomofo = !bopomofo.is_empty();
 
@@ -1081,7 +1095,13 @@ impl ChewingTextService {
 
         // has something in composition buffer
         if !composition_buf.is_empty() {
-            self.set_composition_string(context, &commit, &composition_buf, segments, cursor)?;
+            self.set_composition_string(
+                context,
+                &commit,
+                &composition_buf,
+                segments,
+                cursor + mixed_len,
+            )?;
         } else {
             // nothing left in composition buffer, terminate composition status
             if self.is_composing() {
@@ -1398,6 +1418,7 @@ impl ChewingTextService {
     }
 
     fn toggle_lang_mode(&mut self) -> Result<()> {
+        self.mixed.reset();
         let prev = self.lang_mode.get();
         self.lang_mode.update(|v| match v {
             TsfLangMode::English => TsfLangMode::Chinese,
@@ -1441,6 +1462,102 @@ impl ChewingTextService {
             (WindowsTheme::Dark, true) => icons.dark_dot,
             (WindowsTheme::Dark, false) => icons.dark,
         }
+    }
+
+    // ---- 中英混打（enable_mixed_input），規則見 mixed.rs ----
+    fn mixed_active(&self, evt: &KeyboardEvent) -> bool {
+        self.cfg.chewing_tsf.enable_mixed_input
+            && matches!(self.lang_mode.get(), TsfLangMode::Chinese)
+            && self.kbtype == KeyboardLayoutCompat::Default
+            && !self.chewing_editor.is_selecting()
+            && self.chewing_editor.syllable_buffer_display().is_empty()
+            && !evt.is_state_on(KeyState::Control)
+            && !evt.is_state_on(KeyState::Alt)
+    }
+
+    /// Some(handled) when mixed input took the key; None to continue the normal path.
+    fn handle_mixed_input(
+        &mut self,
+        context: &ITfContext,
+        evt: &KeyboardEvent,
+    ) -> Result<Option<bool>> {
+        if !self.mixed_active(evt) {
+            return Ok(None);
+        }
+        let shift = evt.is_state_on(KeyState::Shift);
+        let action = if evt.ksym == SYM_SPACE {
+            if shift {
+                return Ok(None);
+            }
+            self.mixed.on_space()
+        } else if evt.ksym == keysym::SYM_RETURN {
+            if shift {
+                return Ok(None);
+            }
+            self.mixed.on_enter()
+        } else if evt.ksym == keysym::SYM_BACKSPACE {
+            self.mixed.on_backspace()
+        } else if evt.ksym.is_unicode() && evt.ksym.is_ascii() {
+            let c = evt.ksym.to_unicode();
+            let c = if shift && c.is_ascii_alphabetic() {
+                c.to_ascii_uppercase()
+            } else if c.is_ascii_alphabetic() {
+                c.to_ascii_lowercase()
+            } else if shift {
+                // Shift + symbol: send pending English first, then let chewing make the
+                // full-width punctuation as usual.
+                if !self.mixed.is_empty() {
+                    let text = self.mixed.on_enter();
+                    self.apply_mixed_action(context, text)?;
+                }
+                return Ok(None);
+            } else {
+                c
+            };
+            if !self.mixed.wants_char(c) {
+                return Ok(None);
+            }
+            self.mixed.on_char(c)
+        } else {
+            return Ok(None);
+        };
+        self.apply_mixed_action(context, action)
+    }
+
+    fn apply_mixed_action(
+        &mut self,
+        context: &ITfContext,
+        action: MixedAction,
+    ) -> Result<Option<bool>> {
+        let mut commit = String::new();
+        match action {
+            MixedAction::PassThrough => return Ok(None),
+            MixedAction::Pending => {}
+            MixedAction::Convert(syllable) => {
+                for key in syllable.keys.chars() {
+                    let evt = map_ascii(&QWERTY_MAP, key as u8);
+                    self.chewing_editor.process_keyevent(evt);
+                }
+                if self.chewing_editor.last_key_behavior() == EditorKeyBehavior::Commit {
+                    commit = self.chewing_editor.display_commit().to_owned();
+                    self.chewing_editor.ack();
+                }
+            }
+            MixedAction::CommitText(text) => {
+                // already-converted Chinese goes out first, then the English
+                if !self.chewing_editor.is_empty() {
+                    self.chewing_editor.commit()?;
+                    commit = self.chewing_editor.display_commit().to_owned();
+                    self.chewing_editor.ack();
+                }
+                commit.push_str(&text);
+            }
+        }
+        if let Err(error) = self.update_candidates(context) {
+            error!("{}", error.report());
+        }
+        self.update_preedit(context, commit)?;
+        Ok(Some(true))
     }
 
     fn is_composing(&self) -> bool {

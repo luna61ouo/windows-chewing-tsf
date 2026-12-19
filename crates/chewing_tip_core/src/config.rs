@@ -119,6 +119,8 @@ pub struct ChewingTsfConfig {
     pub keyboard_layout: i32,
     pub simulate_english_layout: i32,
     pub sync_lang_mode_openclose: bool,
+    /// 中英混打（大千、預設關）：直接打英文，拼得出注音就變中文，Enter 送出英文
+    pub enable_mixed_input: bool,
     pub keybind: Vec<KeybindValue>,
     pub auto_check_update_channel: String,
     #[serde(skip)]
@@ -176,6 +178,7 @@ impl Default for ChewingTsfConfig {
             keyboard_layout: 0,
             simulate_english_layout: 0,
             sync_lang_mode_openclose: false,
+            enable_mixed_input: false,
             keybind: vec![
                 KeybindValue {
                     key: "Ctrl+F12".to_string(),
@@ -298,6 +301,9 @@ impl Config {
             }
             if let Ok(value) = reg_get_bool(&key, "SyncLangModeOpenclose") {
                 cfg.sync_lang_mode_openclose = value;
+            }
+            if let Ok(value) = reg_get_bool(&key, "EnableMixedInput") {
+                cfg.enable_mixed_input = value;
             }
             if let Ok(value) = reg_get_i32(&key, "CandPerRow") {
                 cfg.cand_per_row = value;
@@ -485,6 +491,7 @@ impl Config {
             "SyncLangModeOpenclose",
             chewing_tsf.sync_lang_mode_openclose,
         );
+        let _ = reg_set_bool(&key, "EnableMixedInput", chewing_tsf.enable_mixed_input);
         let _ = reg_set_i32(&key, "CandPerRow", chewing_tsf.cand_per_row);
         let _ = reg_set_bool(&key, "DefaultEnglish", chewing_tsf.default_english);
         let _ = reg_set_bool(&key, "DefaultFullSpace", chewing_tsf.default_full_space);
