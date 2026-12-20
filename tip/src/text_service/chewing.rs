@@ -1546,6 +1546,17 @@ impl ChewingTextService {
         self.update_preedit(context, commit)
     }
 
+    /// Feed one ASCII key as a full-width English character (e.g. '<' -> '＜').
+    fn feed_chewing_fullwidth(&mut self, context: &ITfContext, ch: char) -> Result<()> {
+        let old_form = self.chewing_editor.editor_options().character_form;
+        self.chewing_editor
+            .set_editor_options(|opt| opt.character_form = CharacterForm::Fullwidth);
+        let result = self.feed_chewing_ascii(context, ch, true);
+        self.chewing_editor
+            .set_editor_options(|opt| opt.character_form = old_form);
+        result
+    }
+
     /// Pending mixed English goes out before a punctuation mark.
     fn flush_mixed(&mut self, context: &ITfContext) -> Result<()> {
         if !self.mixed.is_empty() {
@@ -1575,6 +1586,16 @@ impl ChewingTextService {
                 return Ok(Some(true));
             }
             return Ok(None);
+        }
+        // Shift + , . -> ＜ ＞ (Microsoft Bopomofo style; Shift+/ stays ？ via chewing)
+        if !self.grave_pending
+            && evt.is_state_on(KeyState::Shift)
+            && (evt.code == keycode::KEY_COMMA || evt.code == keycode::KEY_DOT)
+        {
+            self.flush_mixed(context)?;
+            let ch = if evt.code == keycode::KEY_COMMA { '<' } else { '>' };
+            self.feed_chewing_fullwidth(context, ch)?;
+            return Ok(Some(true));
         }
         if self.grave_pending {
             if evt.ksym == SYM_LEFTSHIFT || evt.ksym == SYM_RIGHTSHIFT {
