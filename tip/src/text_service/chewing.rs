@@ -185,6 +185,8 @@ pub(super) struct ChewingTextService {
     pending_edit: Weak<RefCell<Option<CompositionString>>>,
     /// 中英混打的英文緩衝區（enable_mixed_input）
     mixed: MixedComposer,
+    /// 按了 ` 正在等下一個鍵（ms_style_symbols）
+    grave_pending: bool,
 }
 
 impl ChewingTextService {
@@ -331,6 +333,7 @@ impl ChewingTextService {
             pending_edit: Weak::new(),
             pending_lang_mode_change: Cell::new(false),
             mixed: Default::default(),
+            grave_pending: false,
         };
 
         if let Err(error) = cts.init_openclose(tid) {
@@ -362,6 +365,7 @@ impl ChewingTextService {
         debug!("on_kill_focus");
         self.has_focus = false;
         self.mixed.reset();
+        self.grave_pending = false;
         if self.is_composing()
             && let Some(context) = context
         {
@@ -507,6 +511,9 @@ impl ChewingTextService {
             {
                 // need to handle easy symbol input
                 return Ok(true);
+            } else if self.ms_symbols_active() && self.ms_punct_char(&evt).is_some() {
+                // Ctrl + punctuation -> full-width Chinese punctuation
+                return Ok(true);
             } else {
                 debug!("key not handled - Ctrl modifier key was down");
                 return Ok(false);
@@ -564,6 +571,9 @@ impl ChewingTextService {
         let mut evt = ev.to_keyboard_event(self.keymap);
         debug!(evt:?; "on_keydown");
 
+        if let Some(handled) = self.handle_symbol_keys(context, &evt)? {
+            return Ok(handled);
+        }
         if let Some(handled) = self.handle_mixed_input(context, &evt)? {
             return Ok(handled);
         }
@@ -915,6 +925,7 @@ impl ChewingTextService {
     pub(super) fn on_composition_terminated_tail(&mut self) -> Result<()> {
         debug!(has_focus=self.has_focus; "on_composition_terminated_tail");
         self.mixed.reset();
+        self.grave_pending = false;
         if self.candidate_list.is_some() {
             self.hide_candidates();
         }
@@ -1031,6 +1042,7 @@ impl ChewingTextService {
                         error!("unable to toggle simplified chinese: {error}");
                     }
                 }
+                ID_MIXED_INPUT => self.toggle_mixed_input(),
                 ID_CHECK_NEW_VER => open_url(&self.cfg.update_config.current_update_info_url),
                 ID_ABOUT => open_url("chewing-preferences://about"),
                 ID_WEBSITE => open_url("https://chewing.im/"),
@@ -1055,8 +1067,19 @@ impl ChewingTextService {
         let mut segments = vec![];
         let cursor = self.chewing_editor.cursor();
         // Mixed input: the pending English is shown right after the (empty) bopomofo buffer
-        let mixed_len = self.mixed.pending().chars().count();
-        let bopomofo = self.chewing_editor.syllable_buffer_display() + self.mixed.pending();
+        // plus a bopomofo hint of what the tail would become, e.g. "cl〔ㄏㄠ〕",
+        // and a lone ` while waiting for the key after it.
+        let mut mixed_display = self.mixed.pending().to_string();
+        if let Some(hint) = self.mixed.preview() {
+            mixed_display.push('〔');
+            mixed_display.push_str(&hint);
+            mixed_display.push('〕');
+        }
+        if self.grave_pending {
+            mixed_display.push('`');
+        }
+        let mixed_len = mixed_display.chars().count();
+        let bopomofo = self.chewing_editor.syllable_buffer_display() + &mixed_display;
         let bopomofo_len = bopomofo.chars().count();
         let mut need_push_bopomofo = !bopomofo.is_empty();
 
@@ -1419,6 +1442,7 @@ impl ChewingTextService {
 
     fn toggle_lang_mode(&mut self) -> Result<()> {
         self.mixed.reset();
+        self.grave_pending = false;
         let prev = self.lang_mode.get();
         self.lang_mode.update(|v| match v {
             TsfLangMode::English => TsfLangMode::Chinese,
@@ -1461,6 +1485,144 @@ impl ChewingTextService {
             (WindowsTheme::Light | WindowsTheme::Unknown, false) => icons.light,
             (WindowsTheme::Dark, true) => icons.dark_dot,
             (WindowsTheme::Dark, false) => icons.dark,
+        }
+    }
+
+    // ---- 微軟新注音式標點（ms_style_symbols）----
+    fn ms_symbols_active(&self) -> bool {
+        self.cfg.chewing_tsf.ms_style_symbols
+            && matches!(self.lang_mode.get(), TsfLangMode::Chinese)
+            && !self.chewing_editor.is_selecting()
+    }
+
+    /// The key (after Ctrl, or after `) -> the ASCII key libchewing turns into the
+    /// full-width punctuation (see libchewing SPECIAL_SYMBOLS).
+    fn ms_punct_char(&self, evt: &KeyboardEvent) -> Option<char> {
+        let shift = evt.is_state_on(KeyState::Shift);
+        let code = evt.code;
+        let ch = if code == keycode::KEY_COMMA {
+            '<' // ，
+        } else if code == keycode::KEY_DOT {
+            '>' // 。
+        } else if code == keycode::KEY_SEMICOLON {
+            if shift { ':' } else { '"' } // ： ；
+        } else if code == keycode::KEY_APOSTROPHE {
+            '\'' // 、
+        } else if code == keycode::KEY_SLASH {
+            '?' // ？
+        } else if code == keycode::KEY_LEFTBRACE {
+            if shift { '{' } else { '[' } // 『 「
+        } else if code == keycode::KEY_RIGHTBRACE {
+            if shift { '}' } else { ']' } // 』 」
+        } else if code == keycode::KEY_1 && shift {
+            '!' // ！
+        } else {
+            return None;
+        };
+        Some(ch)
+    }
+
+    /// Feed one ASCII key to chewing (optionally as English) and refresh the screen.
+    fn feed_chewing_ascii(&mut self, context: &ITfContext, ch: char, english: bool) -> Result<()> {
+        let evt = map_ascii(&QWERTY_MAP, ch as u8);
+        if english {
+            let old = self.chewing_editor.editor_options().language_mode;
+            self.chewing_editor
+                .set_editor_options(|opt| opt.language_mode = LanguageMode::English);
+            self.chewing_editor.process_keyevent(evt);
+            self.chewing_editor
+                .set_editor_options(|opt| opt.language_mode = old);
+        } else {
+            self.chewing_editor.process_keyevent(evt);
+        }
+        let mut commit = String::new();
+        if self.chewing_editor.last_key_behavior() == EditorKeyBehavior::Commit {
+            commit = self.chewing_editor.display_commit().to_owned();
+            self.chewing_editor.ack();
+        }
+        if let Err(error) = self.update_candidates(context) {
+            error!("{}", error.report());
+        }
+        self.update_preedit(context, commit)
+    }
+
+    /// Pending mixed English goes out before a punctuation mark.
+    fn flush_mixed(&mut self, context: &ITfContext) -> Result<()> {
+        if !self.mixed.is_empty() {
+            let action = self.mixed.on_enter();
+            self.apply_mixed_action(context, action)?;
+        }
+        Ok(())
+    }
+
+    /// Some(handled) when the key was used for punctuation; None to continue.
+    fn handle_symbol_keys(
+        &mut self,
+        context: &ITfContext,
+        evt: &KeyboardEvent,
+    ) -> Result<Option<bool>> {
+        if !self.ms_symbols_active() {
+            self.grave_pending = false;
+            return Ok(None);
+        }
+        if evt.is_state_on(KeyState::Alt) {
+            return Ok(None);
+        }
+        if evt.is_state_on(KeyState::Control) {
+            if let Some(ch) = self.ms_punct_char(evt) {
+                self.flush_mixed(context)?;
+                self.feed_chewing_ascii(context, ch, false)?;
+                return Ok(Some(true));
+            }
+            return Ok(None);
+        }
+        if self.grave_pending {
+            if evt.ksym == SYM_LEFTSHIFT || evt.ksym == SYM_RIGHTSHIFT {
+                // still waiting, e.g. ` then Shift+1
+                return Ok(Some(true));
+            }
+            self.grave_pending = false;
+            if evt.ksym == keysym::SYM_ESC || evt.ksym == keysym::SYM_BACKSPACE {
+                self.update_preedit(context, String::new())?;
+                return Ok(Some(true));
+            }
+            if let Some(ch) = self.ms_punct_char(evt) {
+                self.feed_chewing_ascii(context, ch, false)?;
+                return Ok(Some(true));
+            }
+            if evt.code == keycode::KEY_GRAVE
+                || evt.ksym == SYM_SPACE
+                || evt.ksym == keysym::SYM_RETURN
+            {
+                self.feed_chewing_ascii(context, '`', true)?;
+                return Ok(Some(true));
+            }
+            // any other key: the ` itself, then that key as usual
+            self.feed_chewing_ascii(context, '`', true)?;
+            return Ok(None);
+        }
+        if evt.code == keycode::KEY_GRAVE
+            && !evt.is_state_on(KeyState::Shift)
+            && self.kbtype == KeyboardLayoutCompat::Default
+        {
+            self.flush_mixed(context)?;
+            self.grave_pending = true;
+            self.update_preedit(context, String::new())?;
+            return Ok(Some(true));
+        }
+        Ok(None)
+    }
+
+    fn toggle_mixed_input(&mut self) {
+        let on = !self.cfg.chewing_tsf.enable_mixed_input;
+        self.cfg.chewing_tsf.enable_mixed_input = on;
+        self.mixed.reset();
+        if let Err(error) = Config::save_mixed_flag(on) {
+            error!("unable to save mixed input switch: {}", error.report());
+        }
+        let flag = if on { MF_CHECKED } else { MF_UNCHECKED };
+        unsafe {
+            CheckMenuItem(self.popup_menu, ID_MIXED_INPUT, flag.0);
         }
     }
 
@@ -1636,6 +1798,15 @@ impl ChewingTextService {
 
     /// Applys config changes that should be effective at runtime
     fn apply_runtime_config(&mut self) -> Result<()> {
+        let mixed_flag = if self.cfg.chewing_tsf.enable_mixed_input {
+            MF_CHECKED
+        } else {
+            self.mixed.reset();
+            MF_UNCHECKED
+        };
+        unsafe {
+            CheckMenuItem(self.popup_menu, ID_MIXED_INPUT, mixed_flag.0);
+        }
         let cfg = &self.cfg.chewing_tsf;
         self.kbtype = KeyboardLayoutCompat::try_from(cfg.keyboard_layout as u8)
             .unwrap_or(KeyboardLayoutCompat::Default);

@@ -121,6 +121,8 @@ pub struct ChewingTsfConfig {
     pub sync_lang_mode_openclose: bool,
     /// 中英混打（大千、預設關）：直接打英文，拼得出注音就變中文，Enter 送出英文
     pub enable_mixed_input: bool,
+    /// 微軟新注音式標點（預設開）：Ctrl＋, 出「，」；先按 ` 再按 , 也出「，」；` 連按兩次出 `
+    pub ms_style_symbols: bool,
     pub keybind: Vec<KeybindValue>,
     pub auto_check_update_channel: String,
     #[serde(skip)]
@@ -150,7 +152,7 @@ impl Default for ChewingTsfConfig {
             auto_wrap_cursor: false,
             keep_invalid_zhuyin: false,
             beep_on_error: false,
-            easy_symbols_with_shift: true,
+            easy_symbols_with_shift: false,
             easy_symbols_with_shift_ctrl: false,
             cursor_cand_list: true,
             sort_candidates_by_frequency: false,
@@ -179,6 +181,7 @@ impl Default for ChewingTsfConfig {
             simulate_english_layout: 0,
             sync_lang_mode_openclose: false,
             enable_mixed_input: false,
+            ms_style_symbols: true,
             keybind: vec![
                 KeybindValue {
                     key: "Ctrl+F12".to_string(),
@@ -232,11 +235,22 @@ impl Config {
             let config_path = user_datadir.join(Self::FILENAME);
             let metadata = config_path.metadata()?;
             if metadata.last_write_time() < self.chewing_tsf.modified_timestamp {
+                // The mixed-input switch lives in its own file (see MIXED_FILENAME),
+                // so check it even when the main config did not change.
+                if let Some(on) = Self::read_mixed_flag(&user_datadir)
+                    && on != self.chewing_tsf.enable_mixed_input
+                {
+                    self.chewing_tsf.enable_mixed_input = on;
+                    return Ok(true);
+                }
                 return Ok(false);
             }
             let content = fs::read_to_string(config_path)?;
             self.chewing_tsf = toml::from_str(&content)?;
             self.chewing_tsf.modified_timestamp = metadata.last_write_time();
+            if let Some(on) = Self::read_mixed_flag(&user_datadir) {
+                self.chewing_tsf.enable_mixed_input = on;
+            }
             Ok(true)
         })
     }
@@ -249,6 +263,9 @@ impl Config {
             let content = fs::read_to_string(config_path)?;
             let mut chewing_tsf: ChewingTsfConfig = toml::from_str(&content)?;
             chewing_tsf.modified_timestamp = metadata.last_write_time();
+            if let Some(on) = Self::read_mixed_flag(&user_datadir) {
+                chewing_tsf.enable_mixed_input = on;
+            }
             Ok(Config {
                 chewing_tsf,
                 ..Default::default()
@@ -267,6 +284,28 @@ impl Config {
             Ok(())
         })
     }
+    /// The mixed-input switch is stored in a separate tiny file so that the
+    /// preferences app, which rewrites tsf_config.toml with only the keys it
+    /// knows, cannot drop it. Content is "1" (on) or "0" (off).
+    const MIXED_FILENAME: &str = "mixed_input.txt";
+
+    fn read_mixed_flag(user_datadir: &std::path::Path) -> Option<bool> {
+        let content = fs::read_to_string(user_datadir.join(Self::MIXED_FILENAME)).ok()?;
+        Some(content.trim() == "1")
+    }
+
+    pub fn save_mixed_flag(on: bool) -> Result<(), ConfigError> {
+        expect_error("Failed to save mixed input switch", || {
+            let sp = SearchPath::from_env();
+            let user_datadir = sp.user_datadir().ok_or("user datadir not found")?;
+            fs::write(
+                user_datadir.join(Self::MIXED_FILENAME),
+                if on { "1" } else { "0" },
+            )?;
+            Ok(())
+        })
+    }
+
     pub fn has_config_file() -> Result<bool, ConfigError> {
         expect_error("Failed to stat config from file", || {
             let sp = SearchPath::from_env();

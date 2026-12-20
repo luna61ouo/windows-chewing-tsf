@@ -104,6 +104,28 @@ impl MixedComposer {
         &self.raw
     }
 
+    /// 打字時給使用者看的注音提示：從尾巴往前取最長、能成為合法字（任何聲調）的那段，
+    /// 照標準順序排好的注音。湊不出來就回傳 None。
+    pub(crate) fn preview(&self) -> Option<String> {
+        let chars: Vec<char> = self.raw.chars().collect();
+        let mut used = HashSet::new();
+        let mut max_len = 0;
+        for &c in chars.iter().rev() {
+            let Some(symbol) = key_to_symbol(c) else { break };
+            if !used.insert(slot_of(symbol)) {
+                break;
+            }
+            max_len += 1;
+        }
+        (1..=max_len).rev().find_map(|len| {
+            let tail = &chars[chars.len() - len..];
+            ["", "ˊ", "ˇ", "ˋ", "˙"].iter().find_map(|mark| {
+                build(tail, "", mark, String::new())
+                    .map(|syl| syl.symbols.trim_end_matches(*mark).to_string())
+            })
+        })
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.raw.is_empty()
     }
@@ -313,6 +335,19 @@ mod tests {
     #[test]
     fn uppercase_is_never_bopomofo() {
         assert_eq!(converted("Hcl3"), vec![syl("ㄏㄠˇ", "cl3", "H")]);
+    }
+
+    #[test]
+    fn preview_shows_bopomofo_of_tail() {
+        let mut c = MixedComposer::default();
+        type_keys("cl", &mut c);
+        assert_eq!(c.preview().as_deref(), Some("ㄏㄠ"));
+        let mut c = MixedComposer::default();
+        type_keys("lc", &mut c);
+        assert_eq!(c.preview().as_deref(), Some("ㄏㄠ"));
+        let mut c = MixedComposer::default();
+        type_keys("Hi", &mut c);
+        assert_eq!(c.preview().as_deref(), Some("ㄛ"));
     }
 
     #[test]
