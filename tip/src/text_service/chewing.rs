@@ -180,6 +180,8 @@ pub(super) struct ChewingTextService {
     keybindings: Vec<Keybinding>,
     chewing_editor: Editor,
     notification: Option<ComObject<Notification>>,
+    /// 混打時打字位置下方的注音小框（MS 智慧輸入法式）
+    mixed_hint: Option<ComObject<Notification>>,
     candidate_list: Option<ComObject<CandidateList>>,
     composition: Rc<RefCell<Option<ITfComposition>>>,
     pending_edit: Weak<RefCell<Option<CompositionString>>>,
@@ -334,6 +336,7 @@ impl ChewingTextService {
             pending_lang_mode_change: Cell::new(false),
             mixed: Default::default(),
             grave_pending: false,
+            mixed_hint: None,
         };
 
         if let Err(error) = cts.init_openclose(tid) {
@@ -373,6 +376,10 @@ impl ChewingTextService {
         }
         self.hide_candidates();
         self.hide_message();
+        if let Some(n) = self.mixed_hint.take() {
+            n.set_timer(Duration::ZERO);
+            n.end_ui_element();
+        }
     }
 
     pub(super) fn on_focus(&mut self) {
@@ -1070,11 +1077,6 @@ impl ChewingTextService {
         // plus a bopomofo hint of what the tail would become, e.g. "cl〔ㄏㄠ〕",
         // and a lone ` while waiting for the key after it.
         let mut mixed_display = self.mixed.pending().to_string();
-        if let Some(hint) = self.mixed.preview() {
-            mixed_display.push('〔');
-            mixed_display.push_str(&hint);
-            mixed_display.push('〕');
-        }
         if self.grave_pending {
             mixed_display.push('`');
         }
@@ -1138,6 +1140,7 @@ impl ChewingTextService {
                 self.end_composition(context);
             }
         }
+        self.refresh_mixed_hint(context);
         Ok(())
     }
 
@@ -1262,6 +1265,46 @@ impl ChewingTextService {
             self.notification = Some(notification);
             Ok(())
         })
+    }
+
+    /// Show (or hide) the bopomofo hint box under the caret while typing mixed English.
+    fn refresh_mixed_hint(&mut self, context: &ITfContext) {
+        let hint = self.mixed.preview();
+        let Some(hint) = hint else {
+            if let Some(n) = self.mixed_hint.take() {
+                n.set_timer(Duration::ZERO);
+                n.end_ui_element();
+            }
+            return;
+        };
+        let result: Result<()> = (|| {
+            if self.mixed_hint.is_none() {
+                let hwnd = unsafe {
+                    let view = context.GetActiveView()?;
+                    view.GetWnd().unwrap_or_default()
+                };
+                self.mixed_hint = Some(Notification::new(hwnd, self.thread_mgr.clone())?);
+            }
+            let n = self.mixed_hint.as_ref().unwrap();
+            n.set_model(NotificationModel {
+                text: HSTRING::from(hint),
+                font_family: HSTRING::from(&self.cfg.chewing_tsf.font_family),
+                font_size: self.cfg.chewing_tsf.font_size as f32,
+                fg_color: color_s("FFFFFFFF"),
+                bg_color: color_s("0078D4FF"),
+                border_color: color_s("0078D4FF"),
+            });
+            if let Ok(rect) = self.get_selection_rect(context) {
+                n.set_position(rect.left, rect.bottom + 4);
+                n.set_position(rect.left, rect.bottom + 4);
+            }
+            n.show();
+            n.set_timer(Duration::from_secs(600));
+            Ok(())
+        })();
+        if let Err(error) = result {
+            error!("unable to show mixed hint: {error}");
+        }
     }
 
     fn hide_message(&mut self) {
@@ -1543,6 +1586,11 @@ impl ChewingTextService {
         if let Err(error) = self.update_candidates(context) {
             error!("{}", error.report());
         }
+        if !self.is_composing() && !commit.is_empty() {
+            // nothing on screen yet: insert directly (update_preedit would drop it)
+            self.insert_text(context, &commit)?;
+            return Ok(());
+        }
         self.update_preedit(context, commit)
     }
 
@@ -1618,7 +1666,22 @@ impl ChewingTextService {
                 self.feed_chewing_ascii(context, '`', true)?;
                 return Ok(Some(true));
             }
-            // any other key: the ` itself, then that key as usual
+            // any other printable key: its full-width form, e.g. ` a -> ａ, ` 1 -> １
+            if evt.ksym.is_unicode() && evt.ksym.is_ascii() {
+                let mut c = evt.ksym.to_unicode();
+                if c.is_ascii_alphabetic() {
+                    c = if evt.is_state_on(KeyState::Shift) {
+                        c.to_ascii_uppercase()
+                    } else {
+                        c.to_ascii_lowercase()
+                    };
+                }
+                if c.is_ascii_graphic() {
+                    self.feed_chewing_fullwidth(context, c)?;
+                    return Ok(Some(true));
+                }
+            }
+            // anything else (arrows etc.): the ` itself, then that key as usual
             self.feed_chewing_ascii(context, '`', true)?;
             return Ok(None);
         }
