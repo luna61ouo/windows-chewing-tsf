@@ -1868,6 +1868,11 @@ impl ChewingTextService {
                 // Moving the caret: the pending English is only drawn at the cursor, so
                 // it would follow it. Fix it in place first, then let the key move.
                 self.settle_mixed_in_buffer(context)?;
+            } else if !self.mixed.is_empty() && is_keypad_key(evt.ksym) {
+                // Numpad keys are not ASCII keysyms, so chewing would commit them right
+                // away, ahead of the pending English (LM3886 came out as 3886lm). Put the
+                // English into the buffer first; chewing then appends the digit after it.
+                self.settle_mixed_in_buffer(context)?;
             }
             return Ok(None);
         };
@@ -2329,6 +2334,15 @@ fn message_box(text: &str, ask: bool) -> bool {
 }
 
 /// Keys that move the caret or edit around it; pending English is settled before them.
+fn is_keypad_key(ksym: Keysym) -> bool {
+    use chewing::input::keysym::*;
+    [
+        SYM_KP0, SYM_KP1, SYM_KP2, SYM_KP3, SYM_KP4, SYM_KP5, SYM_KP6, SYM_KP7, SYM_KP8, SYM_KP9,
+        SYM_KPDECIMAL, SYM_KPDIVIDE, SYM_KPMULTIPLY, SYM_KPSUBTRACT, SYM_KPADD,
+    ]
+    .contains(&ksym)
+}
+
 fn is_caret_key(ksym: Keysym) -> bool {
     use keysym::{
         SYM_DELETE, SYM_DOWN, SYM_END, SYM_HOME, SYM_LEFT, SYM_PAGEDOWN, SYM_PAGEUP,
