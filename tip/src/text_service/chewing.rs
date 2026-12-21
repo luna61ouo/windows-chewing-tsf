@@ -1817,6 +1817,13 @@ impl ChewingTextService {
             if shift {
                 return Ok(None);
             }
+            if !self.mixed.is_empty() && !self.chewing_editor.is_empty() {
+                // Chinese is still composing around the English: put the English into
+                // that buffer where it is drawn, then chewing's own Enter commits it all
+                // in on-screen order (it used to land after everything).
+                self.settle_mixed_in_buffer(context)?;
+                return Ok(None);
+            }
             self.mixed.on_enter()
         } else if evt.ksym == keysym::SYM_BACKSPACE {
             self.mixed.on_backspace()
@@ -1842,9 +1849,51 @@ impl ChewingTextService {
             }
             self.mixed.on_char(c)
         } else {
+            if !self.mixed.is_empty() && is_caret_key(evt.ksym) {
+                // Moving the caret: the pending English is only drawn at the cursor, so
+                // it would follow it. Fix it in place first, then let the key move.
+                self.settle_mixed_in_buffer(context)?;
+            }
             return Ok(None);
         };
         self.apply_mixed_action(context, action)
+    }
+
+    /// Move the pending English into libchewing's own buffer at its cursor, as plain
+    /// characters, so it stays where it was typed and goes out in order with the
+    /// Chinese around it.
+    fn settle_mixed_in_buffer(&mut self, context: &ITfContext) -> Result<()> {
+        let MixedAction::CommitText(raw) = self.mixed.on_enter() else {
+            return Ok(());
+        };
+        let committed = self.push_into_chewing(&raw);
+        self.update_preedit(context, committed)
+    }
+
+    /// Insert text into libchewing's buffer at its cursor (English mode, never
+    /// auto-committed), returning whatever libchewing pushed out of the front meanwhile.
+    fn push_into_chewing(&mut self, text: &str) -> String {
+        let old = self.chewing_editor.editor_options();
+        self.chewing_editor.set_editor_options(|opt| {
+            opt.language_mode = LanguageMode::English;
+            opt.auto_commit_symbols = false;
+            opt.character_form = CharacterForm::Halfwidth;
+        });
+        let mut committed = String::new();
+        for c in text.chars() {
+            self.chewing_editor
+                .process_keyevent(KeyboardEvent::builder().ksym(Keysym::from(c)).build());
+            if self.chewing_editor.last_key_behavior() == EditorKeyBehavior::Commit {
+                committed.push_str(self.chewing_editor.display_commit());
+                self.chewing_editor.ack();
+            }
+        }
+        self.chewing_editor.set_editor_options(|opt| {
+            opt.language_mode = old.language_mode;
+            opt.auto_commit_symbols = old.auto_commit_symbols;
+            opt.character_form = old.character_form;
+        });
+        committed
     }
 
     fn apply_mixed_action(
@@ -1867,13 +1916,25 @@ impl ChewingTextService {
                 }
             }
             MixedAction::CommitText(text) => {
-                // already-converted Chinese goes out first, then the English
-                if !self.chewing_editor.is_empty() {
-                    self.chewing_editor.commit()?;
-                    commit = self.chewing_editor.display_commit().to_owned();
-                    self.chewing_editor.ack();
+                let buffer_end = self
+                    .chewing_editor
+                    .intervals()
+                    .map(|it| it.end)
+                    .max()
+                    .unwrap_or(0);
+                if !self.chewing_editor.is_empty() && self.chewing_editor.cursor() < buffer_end {
+                    // Caret moved back into the Chinese: insert there and keep composing,
+                    // instead of committing it all with the text tacked on at the end.
+                    commit = self.push_into_chewing(&text);
+                } else {
+                    // already-converted Chinese goes out first, then the English
+                    if !self.chewing_editor.is_empty() {
+                        self.chewing_editor.commit()?;
+                        commit = self.chewing_editor.display_commit().to_owned();
+                        self.chewing_editor.ack();
+                    }
+                    commit.push_str(&text);
                 }
-                commit.push_str(&text);
             }
         }
         if let Err(error) = self.update_candidates(context) {
@@ -2178,6 +2239,19 @@ fn keymap_from_kbtype(kbtype: KeyboardLayoutCompat) -> KeymapOp {
         KeyboardLayoutCompat::Colemak => KeymapOp::Ksym(&INVERTED_COLEMAK_MAP),
         _ => KeymapOp::None,
     }
+}
+
+/// Keys that move the caret or edit around it; pending English is settled before them.
+fn is_caret_key(ksym: Keysym) -> bool {
+    use keysym::{
+        SYM_DELETE, SYM_DOWN, SYM_END, SYM_HOME, SYM_LEFT, SYM_PAGEDOWN, SYM_PAGEUP,
+        SYM_RIGHT, SYM_TAB, SYM_UP,
+    };
+    [
+        SYM_LEFT, SYM_RIGHT, SYM_UP, SYM_DOWN, SYM_HOME, SYM_END, SYM_PAGEUP, SYM_PAGEDOWN,
+        SYM_DELETE, SYM_TAB,
+    ]
+    .contains(&ksym)
 }
 
 /// Bottom edge of the work area (screen minus taskbar) of the monitor at (x, y).
