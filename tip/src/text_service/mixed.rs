@@ -160,6 +160,12 @@ impl MixedComposer {
         // longest tail that is a valid syllable becomes Chinese and what is before it
         // is dropped; English needs Enter. Only a buffer with no syllable at its end
         // goes out as English + space.
+        // ...unless the whole thing is an English word: hello + space stays "hello ".
+        if self.raw.chars().all(|c| c.is_ascii_alphabetic())
+            && is_english_word(&self.raw.to_ascii_lowercase())
+        {
+            return MixedAction::CommitText(format!("{} ", std::mem::take(&mut self.raw)));
+        }
         match backtrack(&self.raw, ' ', "") {
             Some(syllable) => {
                 self.raw.clear();
@@ -201,6 +207,32 @@ fn backtrack(buffer: &str, tone_key: char, mark: &str) -> Option<MixedSyllable> 
         let dropped: String = chars[..split].iter().collect();
         build(&chars[split..], &tone_key.to_string(), mark, dropped)
     })
+}
+
+/// Sorted, lowercase, one word per line (dwyl/english-words, public domain), without
+/// words that are themselves a first-tone syllable (up = ㄧㄣ) so those stay Chinese.
+const ENGLISH_WORDS: &str = include_str!("english_words.txt");
+
+/// Binary search straight on the embedded text, no allocation.
+fn is_english_word(word: &str) -> bool {
+    let bytes = ENGLISH_WORDS.as_bytes();
+    let (mut lo, mut hi) = (0usize, bytes.len());
+    while lo < hi {
+        let mut mid = (lo + hi) / 2;
+        while mid > lo && bytes[mid - 1] != b'\n' {
+            mid -= 1;
+        }
+        let end = bytes[mid..hi]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(hi, |p| mid + p);
+        match ENGLISH_WORDS[mid..end].cmp(word) {
+            std::cmp::Ordering::Equal => return true,
+            std::cmp::Ordering::Less => lo = end + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+        }
+    }
+    false
 }
 
 /// keys 裡每個位置最多一個鍵（呼叫端保證），排成標準順序再查表。
@@ -296,6 +328,13 @@ mod tests {
     fn space_without_syllable_stays_english() {
         let mut c = MixedComposer::default();
         assert_eq!(type_keys("abc ", &mut c).pop(), Some(MixedAction::CommitText("abc ".into())));
+    }
+
+    #[test]
+    fn space_keeps_english_words() {
+        let mut c = MixedComposer::default();
+        assert_eq!(type_keys("hello ", &mut c).pop(), Some(MixedAction::CommitText("hello ".into())));
+        assert!(is_english_word("zebra") && is_english_word("aardvark") && !is_english_word("up"));
     }
 
     #[test]
