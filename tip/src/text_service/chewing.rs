@@ -1143,6 +1143,10 @@ impl ChewingTextService {
             // nothing left in composition buffer, terminate composition status
             if self.is_composing() {
                 self.set_composition_string(context, &commit, "", vec![], 0)?;
+            } else if !commit.is_empty() {
+                // Nothing on screen (e.g. a quote typed right after a commit): there is no
+                // composition to commit through, so insert it directly or it is lost.
+                self.insert_text(context, &commit)?;
             }
             // We also need to make sure that the candidate window is not
             // currently shown. When typing symbols with ` key, it's possible
@@ -1310,8 +1314,8 @@ impl ChewingTextService {
                 border_color: color_s("0078D4FF"),
                 compact: true,
             });
-            // Always below the typed line, left-aligned with where the composition starts
-            // (like the ASUS / Microsoft smart IMEs). Some apps report a caret rectangle
+            // Always below the typed line, left-aligned with where the English being typed
+            // starts (like the ASUS / Microsoft smart IMEs). Some apps report a caret rectangle
             // with too little height, so never trust it to be less than one text line.
             let dpi = unsafe {
                 context
@@ -1347,9 +1351,16 @@ impl ChewingTextService {
             let hint_obj = n.clone();
             let generation = self.mixed_hint_gen.clone();
             let my_generation = generation.get();
+            // The English sits right after the cursor's bopomofo in the composition string
+            // (see update_preedit); measure just that part.
+            let english_start = (self.chewing_editor.cursor()
+                + self.chewing_editor.syllable_buffer_display().chars().count())
+                as i32;
+            let english_len = self.mixed.pending().chars().count() as i32;
             let session = CompositionRect::new(
                 context.clone(),
                 self.composition.clone(),
+                Some((english_start, english_start + english_len.max(1))),
                 Box::new(move |rect| {
                     if generation.get() == my_generation {
                         place(&hint_obj, rect);
@@ -2022,9 +2033,13 @@ impl ChewingTextService {
         use chewing_tip_core::update::{
             UpdateCheck, check_for_update_now, newer_installer, start_installer_update,
         };
-        let has_update = !self.cfg.update_config.current_update_info_url.is_empty()
-            || check_for_update_now(&self.cfg.chewing_tsf, &mut self.cfg.update_config)
-                == UpdateCheck::Available;
+        // Already known from the hourly check, or ask the server once now.
+        let result = if self.cfg.update_config.current_update_info_url.is_empty() {
+            check_for_update_now(&self.cfg.chewing_tsf, &mut self.cfg.update_config)
+        } else {
+            UpdateCheck::Available
+        };
+        let has_update = result == UpdateCheck::Available;
         let _ = self.update_lang_buttons();
         if has_update {
             // Download, verify the fingerprint, install (Windows asks for permission);
@@ -2037,12 +2052,8 @@ impl ChewingTextService {
             open_url(&self.cfg.update_config.current_update_info_url);
             return;
         }
-        let result = check_for_update_now(&self.cfg.chewing_tsf, &mut self.cfg.update_config);
         let text = match result {
-            UpdateCheck::Available => {
-                open_url(&self.cfg.update_config.current_update_info_url);
-                return;
-            }
+            UpdateCheck::Available => return,
             UpdateCheck::UpToDate => "目前已經是最新版本。",
             UpdateCheck::Failed => "連不上更新伺服器，請稍後再試。",
             UpdateCheck::Skipped => "檢查更新已關閉，可以到設定視窗的「檢查更新」打開。",

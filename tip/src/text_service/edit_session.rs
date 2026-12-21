@@ -279,10 +279,13 @@ impl ITfEditSession_Impl for SelectionRect_Impl {
 /// rectangle to `on_rect`. Requested asynchronously right after a composition update,
 /// so it runs after the new text is in the document; a synchronous read at key time
 /// can still see the old caret and an unreliable line height (seen in Chrome).
+/// `span` (start, end in characters) narrows it to part of the composition, e.g. the
+/// English being typed, so the hint sits under that and not under older Chinese.
 #[implement(ITfEditSession)]
 pub(super) struct CompositionRect {
     context: ITfContext,
     composition: Rc<RefCell<Option<ITfComposition>>>,
+    span: Option<(i32, i32)>,
     on_rect: Box<dyn Fn(RECT)>,
 }
 
@@ -290,11 +293,13 @@ impl CompositionRect {
     pub(super) fn new(
         context: ITfContext,
         composition: Rc<RefCell<Option<ITfComposition>>>,
+        span: Option<(i32, i32)>,
         on_rect: Box<dyn Fn(RECT)>,
     ) -> CompositionRect {
         Self {
             context,
             composition,
+            span,
             on_rect,
         }
     }
@@ -311,7 +316,22 @@ impl ITfEditSession_Impl for CompositionRect_Impl {
                 None => None,
             };
             let mut found = false;
-            if let Some(range) = &comp_range
+            if let (Some(range), Some((start, end))) = (&comp_range, self.span)
+                && end > start
+                && let Ok(part) = range.Clone()
+            {
+                let mut moved = 0;
+                let narrowed = part.Collapse(ec, TF_ANCHOR_START).is_ok()
+                    && part.ShiftEnd(ec, end, &mut moved, ptr::null()).is_ok()
+                    && moved == end
+                    && part.ShiftStart(ec, start, &mut moved, ptr::null()).is_ok()
+                    && moved == start;
+                found = narrowed
+                    && view.GetTextExt(ec, &part, &mut rc, &mut clipped).is_ok()
+                    && rc.bottom > rc.top;
+            }
+            if !found
+                && let Some(range) = &comp_range
                 && view.GetTextExt(ec, range, &mut rc, &mut clipped).is_ok()
                 && rc.bottom > rc.top
             {

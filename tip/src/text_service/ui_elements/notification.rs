@@ -228,7 +228,12 @@ impl View {
             model.font_size,
             model.fg_color,
         );
-        let panel = Panel::message_box(model.bg_color, model.border_color);
+        let mut panel = Panel::message_box(model.bg_color, model.border_color);
+        if model.compact {
+            // No shadow, so no 28px transparent bleed around the hint: the window is
+            // exactly the blue box, and placing / flipping it lines up with the text.
+            panel.shadow = None;
+        }
         let bleed = panel.bleed();
 
         let mut tree = UiTree::new();
