@@ -467,8 +467,7 @@ impl ChewingTextService {
 
         let mut shift_down = false;
         if evt.ksym == SYM_LEFTSHIFT
-            && (self.cfg.chewing_tsf.switch_lang_with_shift
-                || self.cfg.chewing_tsf.switch_lang_with_lshift)
+            && self.cfg.chewing_tsf.lshift_switches_lang()
             && matches!(self.lshift_key_state, ShiftKeyState::Up)
         {
             debug!("lshift_key_state = Down");
@@ -476,8 +475,7 @@ impl ChewingTextService {
             shift_down = true;
         }
         if evt.ksym == SYM_RIGHTSHIFT
-            && (self.cfg.chewing_tsf.switch_lang_with_shift
-                || self.cfg.chewing_tsf.switch_lang_with_rshift)
+            && self.cfg.chewing_tsf.rshift_switches_lang()
             && matches!(self.rshift_key_state, ShiftKeyState::Up)
         {
             debug!("rshift_key_state = Down");
@@ -846,10 +844,8 @@ impl ChewingTextService {
             && self.rshift_key_state.release().is_some_and(|duration| {
                 duration < Duration::from_millis(self.cfg.chewing_tsf.shift_key_sensitivity as u64)
             });
-        let switch_with_lshift = self.cfg.chewing_tsf.switch_lang_with_shift
-            || self.cfg.chewing_tsf.switch_lang_with_lshift;
-        let switch_with_rshift = self.cfg.chewing_tsf.switch_lang_with_shift
-            || self.cfg.chewing_tsf.switch_lang_with_rshift;
+        let switch_with_lshift = self.cfg.chewing_tsf.lshift_switches_lang();
+        let switch_with_rshift = self.cfg.chewing_tsf.rshift_switches_lang();
 
         let last_is_capslock = evt.ksym == SYM_CAPSLOCK;
 

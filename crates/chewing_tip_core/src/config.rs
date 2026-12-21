@@ -74,6 +74,10 @@ pub struct ChewingTsfConfig {
     pub switch_lang_with_shift: bool,
     pub switch_lang_with_lshift: bool,
     pub switch_lang_with_rshift: bool,
+    /// 左／右 Shift 只在 switch_lang_with_shift（總開關）打勾時才生效。舊設定檔沒有這個欄位
+    /// （讀成 false），載入時先把舊語意換過來，見 normalize_shift_switch。
+    #[serde(default)]
+    pub shift_switch_nested: bool,
     pub shift_key_sensitivity: i32,
     pub enable_fullwidth_toggle_key: bool,
     pub enable_caps_lock: bool,
@@ -129,12 +133,37 @@ pub struct ChewingTsfConfig {
     pub modified_timestamp: u64,
 }
 
+impl ChewingTsfConfig {
+    /// Old meaning: the master switch forced both sides on, and with it off each side
+    /// worked on its own. New meaning: the master switch gates the sides. Convert an
+    /// old config once so it keeps behaving the same.
+    pub fn normalize_shift_switch(&mut self) {
+        if self.shift_switch_nested {
+            return;
+        }
+        if self.switch_lang_with_shift {
+            self.switch_lang_with_lshift = true;
+            self.switch_lang_with_rshift = true;
+        } else if self.switch_lang_with_lshift || self.switch_lang_with_rshift {
+            self.switch_lang_with_shift = true;
+        }
+        self.shift_switch_nested = true;
+    }
+    pub fn lshift_switches_lang(&self) -> bool {
+        self.switch_lang_with_shift && self.switch_lang_with_lshift
+    }
+    pub fn rshift_switches_lang(&self) -> bool {
+        self.switch_lang_with_shift && self.switch_lang_with_rshift
+    }
+}
+
 impl Default for ChewingTsfConfig {
     fn default() -> Self {
         Self {
             switch_lang_with_shift: true,
             switch_lang_with_lshift: true,
             switch_lang_with_rshift: true,
+            shift_switch_nested: true,
             shift_key_sensitivity: 200,
             enable_fullwidth_toggle_key: false,
             enable_caps_lock: false,
@@ -239,6 +268,7 @@ impl Config {
             }
             let content = fs::read_to_string(config_path)?;
             self.chewing_tsf = toml::from_str(&content)?;
+            self.chewing_tsf.normalize_shift_switch();
             self.chewing_tsf.modified_timestamp = metadata.last_write_time();
             Ok(true)
         })
@@ -251,6 +281,7 @@ impl Config {
             let metadata = config_path.metadata()?;
             let content = fs::read_to_string(config_path)?;
             let mut chewing_tsf: ChewingTsfConfig = toml::from_str(&content)?;
+            chewing_tsf.normalize_shift_switch();
             chewing_tsf.modified_timestamp = metadata.last_write_time();
             Ok(Config {
                 chewing_tsf,
@@ -456,6 +487,9 @@ impl Config {
                     .collect();
             }
 
+            // registry values always use the old meaning
+            cfg.shift_switch_nested = false;
+            cfg.normalize_shift_switch();
             Ok(Config {
                 chewing_tsf: cfg,
                 update_config: CheckUpdateConfig::default(),
