@@ -59,6 +59,7 @@
 #define ID_MOEDICT 40025
 #define ID_POPUP_40026 40026
 #define ID_OUTPUT_SIMP_CHINESE 40027
+#define ID_SHIFT_SWITCH                 40030
 #define IDC_STATIC -1
 
 // Next default values for new objects

@@ -1009,6 +1009,10 @@ impl ChewingTextService {
     pub(super) fn on_command(&mut self, id: u32, cmd_type: CommandType) {
         if matches!(cmd_type, CommandType::RightClick) {
             if id == ID_MODE_ICON {
+                // the settings window may have changed the Shift switch meanwhile
+                if matches!(self.cfg.reload_if_needed(), Ok(true)) {
+                    let _ = self.update_lang_buttons();
+                }
                 let mut pos = POINT::default();
                 let ret = unsafe {
                     let _ = GetCursorPos(&mut pos);
@@ -1062,7 +1066,8 @@ impl ChewingTextService {
                 ID_ABOUT => open_url("chewing-preferences://about"),
                 ID_WEBSITE => open_url("https://chewing.im/"),
                 ID_GROUP => open_url("https://groups.google.com/group/chewing-devel"),
-                ID_BUGREPORT => open_url("https://codeberg.org/chewing/windows-chewing-tsf/issues"),
+                ID_BUGREPORT => open_url("https://github.com/luna61ouo/windows-chewing-tsf/issues"),
+                ID_SHIFT_SWITCH => self.toggle_shift_switch(),
                 ID_DICT_BUGREPORT => {
                     open_url("https://codeberg.org/chewing/libchewing-data/issues")
                 }
@@ -1071,7 +1076,9 @@ impl ChewingTextService {
                 ID_SIMPDICT => open_url("https://dict.concised.moe.edu.tw/"),
                 ID_LITTLEDICT => open_url("https://dict.mini.moe.edu.tw/"),
                 ID_PROVERBDICT => open_url("https://dict.idioms.moe.edu.tw/"),
-                ID_CHEWING_HELP => open_url("https://chewing.im/features.html"),
+                ID_CHEWING_HELP => {
+                    open_url("https://github.com/luna61ouo/windows-chewing-tsf/blob/main/USAGE.md")
+                }
                 _ => {}
             }
         }
@@ -2050,6 +2057,24 @@ impl ChewingTextService {
         Ok(())
     }
 
+    /// Tray menu「使用 Shift 切換中英」: the master switch; left/right stay as settings.
+    fn toggle_shift_switch(&mut self) {
+        let _ = self.cfg.reload_if_needed();
+        let c = &mut self.cfg.chewing_tsf;
+        c.switch_lang_with_shift = !c.switch_lang_with_shift;
+        if c.switch_lang_with_shift && !c.switch_lang_with_lshift && !c.switch_lang_with_rshift {
+            c.switch_lang_with_lshift = true;
+            c.switch_lang_with_rshift = true;
+        }
+        c.shift_switch_nested = true;
+        if let Err(error) = self.cfg.save_file() {
+            error!("unable to save config: {}", error.report());
+        }
+        if let Err(error) = self.update_lang_buttons() {
+            error!("unable to update menu: {error}");
+        }
+    }
+
     fn update_lang_buttons(&self) -> Result<()> {
         let icon = self.get_lang_icon();
         self.switch_lang_button.set_icon(icon)?;
@@ -2074,6 +2099,25 @@ impl ChewingTextService {
                     MF_CHECKED.0
                 } else {
                     MF_UNCHECKED.0
+                },
+            );
+            let tsf = &self.cfg.chewing_tsf;
+            CheckMenuItem(
+                self.popup_menu,
+                ID_SHIFT_SWITCH,
+                if tsf.switch_lang_with_shift && !tsf.enable_caps_lock {
+                    MF_CHECKED.0
+                } else {
+                    MF_UNCHECKED.0
+                },
+            );
+            let _ = EnableMenuItem(
+                self.popup_menu,
+                ID_SHIFT_SWITCH,
+                if tsf.enable_caps_lock {
+                    windows::Win32::UI::WindowsAndMessaging::MF_GRAYED
+                } else {
+                    MF_ENABLED
                 },
             );
         }

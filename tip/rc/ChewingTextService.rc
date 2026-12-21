@@ -119,26 +119,15 @@ BEGIN
     POPUP "POPUP"
     BEGIN
         MENUITEM "有新版本可以下載(&U)",                ID_CHECK_NEW_VER
-        MENUITEM "關於新酷音輸入法(&A)",                ID_ABOUT
-        MENUITEM "參觀新酷音官方網站(&W)",               ID_WEBSITE
-        MENUITEM "新酷音線上討論區(&G)",                ID_GROUP
+        MENUITEM "關於露娜輸入法(&A)",                  ID_ABOUT
         MENUITEM SEPARATOR
-        MENUITEM "軟體本身的建議及錯誤回報(&B)",            ID_BUGREPORT
-        MENUITEM "注音及選字選詞錯誤回報 (&P)",            ID_DICT_BUGREPORT
+        MENUITEM "使用說明 (&H)",                      ID_CHEWING_HELP
+        MENUITEM "問題回報 (&B)",                      ID_BUGREPORT
         MENUITEM SEPARATOR
-        MENUITEM "新酷音使用說明 (&H)",                ID_CHEWING_HELP
         MENUITEM "編輯使用者詞庫 (&E)",                 ID_HASHED
-        MENUITEM "設定新酷音輸入法(&C)",                ID_CONFIG
+        MENUITEM "設定露娜輸入法(&C)",                  ID_CONFIG
         MENUITEM SEPARATOR
-        POPUP "網路辭典 (&D)"
-        BEGIN
-            MENUITEM "萌典 (moedict)",                ID_MOEDICT
-            MENUITEM SEPARATOR
-            MENUITEM "教育部國語辭典",                     ID_DICT
-            MENUITEM "教育部國語辭典簡編本",                  ID_SIMPDICT
-            MENUITEM "教育部國語小字典",                    ID_LITTLEDICT
-            MENUITEM "教育部成語典",                      ID_PROVERBDICT
-        END
+        MENUITEM "使用 Shift 切換中英 (&T)",            ID_SHIFT_SWITCH
         MENUITEM "輸出全形英數字母 (&F)",             ID_SWITCH_SHAPE
         MENUITEM "輸出簡體中文 (&S)",                 ID_OUTPUT_SIMP_CHINESE
     END
