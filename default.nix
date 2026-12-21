@@ -47,8 +47,24 @@ let
     ref = "luna-main";
     rev = "4e261b177fc9df5b642b6187a0147f59935357a5";
   };
-  prefs = pkgs.callPackage (prefsSrc + "/package.nix") { };
-  editor = pkgs.callPackage (sources.windows-chewing-editor + "/package.nix") { };
+  # libchewing looks for the system dictionary under the 新酷音 folder unless told
+  # otherwise at build time; ours lives under LunaIME.
+  dictDir = "C:\\Program Files\\LunaIME\\Dictionary";
+  withLunaDictDir =
+    drv:
+    drv.overrideAttrs (
+      old:
+      {
+        CHEWING_DATADIR = dictDir;
+      }
+      // lib.optionalAttrs (old ? cargoArtifacts && old.cargoArtifacts != null) {
+        cargoArtifacts = old.cargoArtifacts.overrideAttrs (_: {
+          CHEWING_DATADIR = dictDir;
+        });
+      }
+    );
+  prefs = withLunaDictDir (pkgs.callPackage (prefsSrc + "/package.nix") { });
+  editor = withLunaDictDir (pkgs.callPackage (sources.windows-chewing-editor + "/package.nix") { });
 
   wix-cli = pkgs.callPackage ./nix/wix-cli.nix { };
   # data = pkgs.callPackage ./nix/libchewing-data.nix { };

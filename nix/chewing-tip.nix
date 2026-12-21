@@ -22,6 +22,8 @@ let
     pname = "chewing-tip";
     strictDeps = true;
     CHEWING_BUILD_TYPE = if nightly then "development" else "stable";
+    # libchewing's built-in system dictionary path follows our install folder.
+    CHEWING_DATADIR = "C:\\Program Files\\LunaIME\\Dictionary";
     RUSTFLAGS = "-Ctarget-feature=+crt-static";
     CARGO_BUILD_TARGET = target;
     TARGET_CC = "${llvmMingw}/bin/clang";
