@@ -10,7 +10,10 @@ pub(crate) struct Release {
     pub(crate) url: String,
 }
 
-const RELEASES: &str = "https://chewing.im/releases/im.chewing.windows_chewing_tsf.releases.xml";
+// Mixed-input fork: check our own release list, so the tray never offers the official
+// build (it would replace this one and drop mixed input).
+const RELEASES: &str =
+    "https://raw.githubusercontent.com/luna61ouo/windows-chewing-tsf/main/luna-releases.xml";
 
 pub(crate) fn fetch_releases() -> Result<Vec<Release>, FetchReleasesError> {
     #[cfg(target_arch = "x86")]

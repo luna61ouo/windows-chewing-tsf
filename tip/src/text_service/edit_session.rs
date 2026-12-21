@@ -274,3 +274,68 @@ impl ITfEditSession_Impl for SelectionRect_Impl {
         Ok(())
     }
 }
+
+/// Reads where the composition is drawn (falling back to the caret) and hands the
+/// rectangle to `on_rect`. Requested asynchronously right after a composition update,
+/// so it runs after the new text is in the document; a synchronous read at key time
+/// can still see the old caret and an unreliable line height (seen in Chrome).
+#[implement(ITfEditSession)]
+pub(super) struct CompositionRect {
+    context: ITfContext,
+    composition: Rc<RefCell<Option<ITfComposition>>>,
+    on_rect: Box<dyn Fn(RECT)>,
+}
+
+impl CompositionRect {
+    pub(super) fn new(
+        context: ITfContext,
+        composition: Rc<RefCell<Option<ITfComposition>>>,
+        on_rect: Box<dyn Fn(RECT)>,
+    ) -> CompositionRect {
+        Self {
+            context,
+            composition,
+            on_rect,
+        }
+    }
+}
+
+impl ITfEditSession_Impl for CompositionRect_Impl {
+    fn DoEditSession(&self, ec: u32) -> Result<()> {
+        unsafe {
+            let view = self.context.GetActiveView()?;
+            let mut rc = RECT::default();
+            let mut clipped = BOOL::default();
+            let comp_range: Option<ITfRange> = match self.composition.borrow().as_ref() {
+                Some(composition) => composition.GetRange().ok(),
+                None => None,
+            };
+            let mut found = false;
+            if let Some(range) = &comp_range
+                && view.GetTextExt(ec, range, &mut rc, &mut clipped).is_ok()
+                && rc.bottom > rc.top
+            {
+                found = true;
+            }
+            if !found {
+                let mut selection = [TF_SELECTION::default(); 1];
+                let mut selection_len = 0;
+                self.context.GetSelection(
+                    ec,
+                    TF_DEFAULT_SELECTION,
+                    &mut selection,
+                    &mut selection_len,
+                )?;
+                if let Some(sel_range) = &selection[0].range.deref() {
+                    found = view.GetTextExt(ec, sel_range, &mut rc, &mut clipped).is_ok();
+                }
+                let [TF_SELECTION { range, .. }] = selection;
+                ManuallyDrop::into_inner(range);
+            }
+            if found {
+                (self.on_rect)(rc);
+            }
+        }
+        Ok(())
+    }
+}
