@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Release list for the mixed-input fork; read by the tray "check for updates". -->
+<!-- msi + sha256: one-click update (download, verify SHA-256, run msiexec). -->
 <releases>
-  <release version="26.12.794" type="development">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.794-mixed3</url>
+  <release version="26.12.798" type="development">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.798-mixed4</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.798-mixed4/chewing-mixed-26.12.798.msi</msi>
+    <sha256>4c73f9ea6e4c0f14af12ca3beec88f62877800f262c72a7cd084b3f85a2cd8c2</sha256>
   </release>
-  <release version="26.12.794" type="stable">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.794-mixed3</url>
+  <release version="26.12.798" type="stable">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.798-mixed4</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.798-mixed4/chewing-mixed-26.12.798.msi</msi>
+    <sha256>4c73f9ea6e4c0f14af12ca3beec88f62877800f262c72a7cd084b3f85a2cd8c2</sha256>
   </release>
 </releases>
