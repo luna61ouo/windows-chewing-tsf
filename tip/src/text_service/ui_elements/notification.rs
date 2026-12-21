@@ -423,6 +423,14 @@ impl Notification {
             window.show();
         }
     }
+    /// Current window height in physical pixels (after the last set_position).
+    pub(crate) fn window_height(&self) -> Option<i32> {
+        let view = self.inner.view.borrow();
+        let window = view.window()?;
+        let mut rc = windows::Win32::Foundation::RECT::default();
+        unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(window.hwnd(), &mut rc).ok()? };
+        Some(rc.bottom - rc.top)
+    }
 }
 
 impl ITfUIElement_Impl for Notification_Impl {
