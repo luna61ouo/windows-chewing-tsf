@@ -15,18 +15,30 @@ use windows::{
     },
     core::*,
 };
-use windows_registry::LOCAL_MACHINE;
+use windows_registry::{CLASSES_ROOT, CURRENT_USER, LOCAL_MACHINE};
 
 // https://learn.microsoft.com/en-us/windows/win32/tsf/installlayoutortip
 windows::core::link!("input.dll" "system" fn InstallLayoutOrTip(psz: *const u16, dwFlags: u32));
 const ILOT_INSTALL: u32 = 0x00000000;
-// const ILOT_UNINSTALL: u32 = 0x00000001;
+const ILOT_UNINSTALL: u32 = 0x00000001;
+const ILOT_DEFPROFILE: u32 = 0x00000002;
 
 const CHEWING_TSF_CLSID: GUID = GUID::from_u128(0xCC4E1715_A0EC_4108_B4D4_7FCADCDF84E6);
 const CHEWING_ZH_TW_PROFILE_GUID: GUID = GUID::from_u128(0x50C6F4FD_5C73_4044_A54C_38330575961C);
 const CHEWING_ZH_CN_PROFILE_GUID: GUID = GUID::from_u128(0x4094A7FF_F82A_40E3_8C9C_1E6E1262F9D8);
 const CHEWING_TIP_DESC: PCWSTR =
     w!("0x0404:{CC4E1715-A0EC-4108-B4D4-7FCADCDF84E6}{50C6F4FD-5C73-4044-A54C-38330575961C}");
+
+// Our builds before the rename (26.12.788 to 26.12.813) used 新酷音's identity.
+// The installer removes them, but their entry stays in the user's input method
+// list, and it may have been the default. Only touched when that identity is no
+// longer registered, so an installed official 新酷音 is left alone.
+const OLD_FORK_CLSID_KEY: &str = r"CLSID\{13F2EF08-575C-4D8C-88E0-F67BB8052B84}";
+const OLD_FORK_ZH_TW_ENTRY: &str =
+    "0404:{13F2EF08-575C-4D8C-88E0-F67BB8052B84}{CE45F71D-CE79-41D1-967D-640B65A380E3}";
+const OLD_FORK_ZH_TW_DESC: PCWSTR =
+    w!("0x0404:{13F2EF08-575C-4D8C-88E0-F67BB8052B84}{CE45F71D-CE79-41D1-967D-640B65A380E3}");
+const USER_PROFILE_KEY: &str = r"Control Panel\International\User Profile";
 
 const CATEGORIES: [GUID; 7] = [
     GUID_TFCAT_TIP_KEYBOARD,
@@ -144,9 +156,48 @@ fn unregister() -> Result<()> {
 
 fn enable() {
     println!("啟用露娜輸入法");
+    let migrating =
+        CLASSES_ROOT.open(OLD_FORK_CLSID_KEY).is_err() && !old_fork_entries().is_empty();
     unsafe {
-        InstallLayoutOrTip(CHEWING_TIP_DESC.as_ptr(), ILOT_INSTALL);
+        let flags = if migrating {
+            ILOT_INSTALL | ILOT_DEFPROFILE
+        } else {
+            ILOT_INSTALL
+        };
+        InstallLayoutOrTip(CHEWING_TIP_DESC.as_ptr(), flags);
     }
+    if migrating {
+        println!("移除舊版（新酷音身分）留在輸入法清單裡的項目");
+        unsafe {
+            InstallLayoutOrTip(OLD_FORK_ZH_TW_DESC.as_ptr(), ILOT_UNINSTALL);
+        }
+        // InstallLayoutOrTip may ignore a profile that is no longer registered.
+        for lang in old_fork_entries() {
+            let path = format!("{}\\{}", USER_PROFILE_KEY, lang);
+            if let Ok(key) = CURRENT_USER.options().read().write().open(&path) {
+                let _ = key.remove_value(OLD_FORK_ZH_TW_ENTRY);
+            }
+        }
+    }
+}
+
+/// Languages in the user's input method list that still carry the old entry.
+fn old_fork_entries() -> Vec<String> {
+    let mut found = Vec::new();
+    let Ok(root) = CURRENT_USER.open(USER_PROFILE_KEY) else {
+        return found;
+    };
+    let Ok(langs) = root.keys() else {
+        return found;
+    };
+    for lang in langs {
+        if let Ok(key) = root.open(&lang)
+            && key.get_u32(OLD_FORK_ZH_TW_ENTRY).is_ok()
+        {
+            found.push(lang);
+        }
+    }
+    found
 }
 
 fn disable() {
