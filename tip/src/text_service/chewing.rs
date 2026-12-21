@@ -31,6 +31,7 @@ use log::{debug, error, info};
 use scoped_error::impl_context_error;
 use scoped_error::{ErrorExt, expect_error};
 use windows::Win32::Foundation::{GetLastError, HINSTANCE, POINT, RECT};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
@@ -57,7 +58,9 @@ use super::GUID_INPUT_DISPLAY_ATTRIBUTE_1;
 use super::GUID_INPUT_DISPLAY_ATTRIBUTE_2;
 use super::display_attribute::register_display_attribute;
 use super::edit_session::InsertText;
-use super::edit_session::{EndComposition, SelectionRect, SetCompositionString};
+use super::edit_session::{
+    CompositionRect, EndComposition, SelectionRect, SetCompositionString,
+};
 use super::key_event::SystemKeyboardEvent;
 use super::lang_bar::LangBarButton;
 use super::menu::Menu;
@@ -182,6 +185,8 @@ pub(super) struct ChewingTextService {
     notification: Option<ComObject<Notification>>,
     /// 混打時打字位置下方的注音小框（MS 智慧輸入法式）
     mixed_hint: Option<ComObject<Notification>>,
+    /// Bumped whenever the hint is hidden, so a queued re-placement does not show it again.
+    mixed_hint_gen: Rc<Cell<u64>>,
     candidate_list: Option<ComObject<CandidateList>>,
     composition: Rc<RefCell<Option<ITfComposition>>>,
     pending_edit: Weak<RefCell<Option<CompositionString>>>,
@@ -337,6 +342,7 @@ impl ChewingTextService {
             mixed: Default::default(),
             grave_pending: false,
             mixed_hint: None,
+            mixed_hint_gen: Default::default(),
         };
 
         if let Err(error) = cts.init_openclose(tid) {
@@ -377,6 +383,7 @@ impl ChewingTextService {
         self.hide_candidates();
         self.hide_message();
         if let Some(n) = self.mixed_hint.take() {
+            self.mixed_hint_gen.set(self.mixed_hint_gen.get() + 1);
             n.set_timer(Duration::ZERO);
             n.end_ui_element();
         }
@@ -1271,6 +1278,7 @@ impl ChewingTextService {
         let hint = self.mixed.preview();
         let Some(hint) = hint else {
             if let Some(n) = self.mixed_hint.take() {
+                self.mixed_hint_gen.set(self.mixed_hint_gen.get() + 1);
                 n.set_timer(Duration::ZERO);
                 n.end_ui_element();
             }
@@ -1293,12 +1301,49 @@ impl ChewingTextService {
                 bg_color: color_s("0078D4FF"),
                 border_color: color_s("0078D4FF"),
             });
+            // Always below the typed line, left-aligned with where the composition starts
+            // (like the ASUS / Microsoft smart IMEs). Some apps report a caret rectangle
+            // with too little height, so never trust it to be less than one text line.
+            let dpi = unsafe {
+                context
+                    .GetActiveView()
+                    .and_then(|view| view.GetWnd())
+                    .map(|hwnd| GetDpiForWindow(hwnd))
+                    .unwrap_or(96)
+            };
+            let dpi = if dpi == 0 { 96 } else { dpi as i32 };
+            let min_line = (self.cfg.chewing_tsf.font_size.max(12) * dpi / 96) * 3 / 2;
+            let place = move |n: &ComObject<Notification>, rect: RECT| {
+                let y = rect.bottom.max(rect.top + min_line) + 4;
+                n.set_position(rect.left, y);
+                n.set_position(rect.left, y);
+            };
             if let Ok(rect) = self.get_selection_rect(context) {
-                n.set_position(rect.left, rect.bottom + 4);
-                n.set_position(rect.left, rect.bottom + 4);
+                place(n, rect);
             }
             n.show();
             n.set_timer(Duration::from_secs(600));
+            // The composition update above is asynchronous; place the box again once the
+            // new text is actually in the document.
+            let hint_obj = n.clone();
+            let generation = self.mixed_hint_gen.clone();
+            let my_generation = generation.get();
+            let session = CompositionRect::new(
+                context.clone(),
+                self.composition.clone(),
+                Box::new(move |rect| {
+                    if generation.get() == my_generation {
+                        place(&hint_obj, rect);
+                    }
+                }),
+            )
+            .into_object();
+            request_edit_session(
+                context,
+                self.tid,
+                session.as_interface(),
+                TF_ES_ASYNC | TF_ES_READ,
+            );
             Ok(())
         })();
         if let Err(error) = result {
