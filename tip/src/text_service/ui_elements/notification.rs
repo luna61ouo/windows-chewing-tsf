@@ -82,6 +82,8 @@ pub(crate) struct NotificationModel {
     pub(crate) fg_color: D2D1_COLOR_F,
     pub(crate) bg_color: D2D1_COLOR_F,
     pub(crate) border_color: D2D1_COLOR_F,
+    /// Small, low-key box (the mixed-input bopomofo hint): less padding.
+    pub(crate) compact: bool,
 }
 
 extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -238,15 +240,16 @@ impl View {
             text_style,
         )?;
 
+        let margin = if model.compact { MARGIN * 0.4 } else { MARGIN };
         let boxed = render::panel_node(
             &mut tree,
             Style {
                 display: Display::Flex,
                 padding: TaffyRect {
-                    left: length(MARGIN),
-                    right: length(MARGIN),
-                    top: length(MARGIN),
-                    bottom: length(MARGIN),
+                    left: length(margin),
+                    right: length(margin),
+                    top: length(margin),
+                    bottom: length(margin),
                 },
                 ..Default::default()
             },

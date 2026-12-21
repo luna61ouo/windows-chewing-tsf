@@ -1260,6 +1260,7 @@ impl ChewingTextService {
                 fg_color: color_s(&self.cfg.chewing_tsf.notify_fg_color),
                 bg_color: color_s(&self.cfg.chewing_tsf.notify_bg_color),
                 border_color: color_s(&self.cfg.chewing_tsf.notify_border_color),
+                compact: false,
             });
             if let Ok(rect) = self.get_selection_rect(context) {
                 notification.set_position(rect.left + 50, rect.bottom + 50);
@@ -1296,10 +1297,12 @@ impl ChewingTextService {
             n.set_model(NotificationModel {
                 text: HSTRING::from(hint),
                 font_family: HSTRING::from(&self.cfg.chewing_tsf.font_family),
-                font_size: self.cfg.chewing_tsf.font_size as f32,
+                // Just a glance aid: noticeably smaller than the candidate text.
+                font_size: (self.cfg.chewing_tsf.font_size as f32 * 0.65).max(9.0),
                 fg_color: color_s("FFFFFFFF"),
                 bg_color: color_s("0078D4FF"),
                 border_color: color_s("0078D4FF"),
+                compact: true,
             });
             // Always below the typed line, left-aligned with where the composition starts
             // (like the ASUS / Microsoft smart IMEs). Some apps report a caret rectangle
