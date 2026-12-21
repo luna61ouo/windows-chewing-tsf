@@ -8,6 +8,9 @@ pub(crate) struct Release {
     pub(crate) version: String,
     pub(crate) channel: String,
     pub(crate) url: String,
+    /// Direct installer download (optional) and its SHA-256 in hex.
+    pub(crate) msi: String,
+    pub(crate) sha256: String,
 }
 
 // Mixed-input fork: check our own release list, so the tray never offers the official
@@ -32,17 +35,21 @@ pub(crate) fn fetch_releases() -> Result<Vec<Release>, FetchReleasesError> {
                 && rel.has_attribute("version")
                 && rel.has_attribute("type")
             {
-                let url = rel
-                    .children()
-                    .filter(|n| n.has_tag_name("url"))
-                    .flat_map(|n| n.text())
-                    .next()
-                    .unwrap_or("")
-                    .trim();
+                let child = |name: &str| {
+                    rel.children()
+                        .filter(|n| n.has_tag_name(name))
+                        .flat_map(|n| n.text())
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_string()
+                };
                 ret.push(Release {
                     version: rel.attribute("version").unwrap().to_string(),
                     channel: rel.attribute("type").unwrap().to_string(),
-                    url: url.to_string(),
+                    url: child("url"),
+                    msi: child("msi"),
+                    sha256: child("sha256"),
                 })
             }
         }

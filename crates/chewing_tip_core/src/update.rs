@@ -99,3 +99,74 @@ fn check(tsf_config: &ChewingTsfConfig, cfg: &mut CheckUpdateConfig, force: bool
     }
     result
 }
+
+/// Only installers from this fork's GitHub releases are ever run.
+const INSTALLER_PREFIX: &str =
+    "https://github.com/luna61ouo/windows-chewing-tsf/releases/download/";
+
+/// The installer (url, sha256) of a release newer than this build, if the list has one.
+pub fn newer_installer(tsf_config: &ChewingTsfConfig) -> Option<(String, String)> {
+    let dll_version = version::chewing_product_version();
+    let releases = releases::fetch_releases().ok()?;
+    releases
+        .into_iter()
+        .find(|rel| {
+            rel.channel == tsf_config.auto_check_update_channel
+                && version::version_gt(&rel.version, &dll_version)
+                && rel.msi.starts_with(INSTALLER_PREFIX)
+                && rel.sha256.len() == 64
+                && rel.sha256.chars().all(|c| c.is_ascii_hexdigit())
+        })
+        .map(|rel| (rel.msi, rel.sha256))
+}
+
+const UPDATE_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+$title = '新酷音輸入法'
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $f = Join-Path $env:TEMP ('chewing-update-' + [guid]::NewGuid().ToString('N') + '.msi')
+    Invoke-WebRequest -UseBasicParsing -Uri $env:CHEWING_MSI_URL -OutFile $f
+    $h = (Get-FileHash -Algorithm SHA256 -Path $f).Hash
+    if ($h -ne $env:CHEWING_MSI_SHA256.ToUpper()) {
+        Remove-Item $f -ErrorAction SilentlyContinue
+        [System.Windows.Forms.MessageBox]::Show('下載的安裝檔指紋不符，已取消更新。', $title) | Out-Null
+        exit 1
+    }
+    $p = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $f + '"'), '/passive', '/norestart') -Verb RunAs -Wait -PassThru
+    Remove-Item $f -ErrorAction SilentlyContinue
+    if ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010) {
+        [System.Windows.Forms.MessageBox]::Show('新酷音已更新完成。已經開著的程式要重新打開，才會用到新版。', $title) | Out-Null
+    }
+} catch {
+    [System.Windows.Forms.MessageBox]::Show('更新沒有完成：' + $_.Exception.Message, $title) | Out-Null
+}
+"#;
+
+/// Download the installer, check its SHA-256, then run it; Windows asks for permission.
+pub fn start_installer_update(msi_url: &str, sha256: &str) -> std::io::Result<()> {
+    use base64::Engine;
+    use std::os::windows::process::CommandExt;
+    let utf16: Vec<u8> = UPDATE_SCRIPT
+        .encode_utf16()
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
+    std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-EncodedCommand",
+            &encoded,
+        ])
+        .env("CHEWING_MSI_URL", msi_url)
+        .env("CHEWING_MSI_SHA256", sha256)
+        // CREATE_NO_WINDOW
+        .creation_flags(0x0800_0000)
+        .spawn()
+        .map(|_| ())
+}

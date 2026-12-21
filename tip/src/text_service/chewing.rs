@@ -194,6 +194,10 @@ pub(super) struct ChewingTextService {
     mixed: MixedComposer,
     /// 按了 ` 正在等下一個鍵（ms_style_symbols）
     grave_pending: bool,
+    /// Next " gives the closing “”” (otherwise the opening “““).
+    dquote_open: bool,
+    /// Same for ' (‘ ’).
+    squote_open: bool,
 }
 
 impl ChewingTextService {
@@ -341,6 +345,8 @@ impl ChewingTextService {
             pending_lang_mode_change: Cell::new(false),
             mixed: Default::default(),
             grave_pending: false,
+            dquote_open: false,
+            squote_open: false,
             mixed_hint: None,
             mixed_hint_gen: Default::default(),
         };
@@ -1742,6 +1748,22 @@ impl ChewingTextService {
             self.feed_chewing_ascii(context, '`', true)?;
             return Ok(None);
         }
+        // ' and " give paired full-width quotes (‘ ’ / “ ”); 、 is ` then ' (or Ctrl+').
+        if evt.code == keycode::KEY_APOSTROPHE
+            && self.kbtype == KeyboardLayoutCompat::Default
+            && self.chewing_editor.syllable_buffer_display().is_empty()
+        {
+            self.flush_mixed(context)?;
+            let quote = if evt.is_state_on(KeyState::Shift) {
+                self.dquote_open = !self.dquote_open;
+                if self.dquote_open { "“" } else { "”" }
+            } else {
+                self.squote_open = !self.squote_open;
+                if self.squote_open { "‘" } else { "’" }
+            };
+            self.apply_mixed_action(context, MixedAction::CommitText(quote.to_string()))?;
+            return Ok(Some(true));
+        }
         if evt.code == keycode::KEY_GRAVE
             && !evt.is_state_on(KeyState::Shift)
             && self.kbtype == KeyboardLayoutCompat::Default
@@ -1997,13 +2019,25 @@ impl ChewingTextService {
     }
 
     fn on_check_update_menu(&mut self) {
-        use chewing_tip_core::update::{UpdateCheck, check_for_update_now};
-        if !self.cfg.update_config.current_update_info_url.is_empty() {
+        use chewing_tip_core::update::{
+            UpdateCheck, check_for_update_now, newer_installer, start_installer_update,
+        };
+        let has_update = !self.cfg.update_config.current_update_info_url.is_empty()
+            || check_for_update_now(&self.cfg.chewing_tsf, &mut self.cfg.update_config)
+                == UpdateCheck::Available;
+        let _ = self.update_lang_buttons();
+        if has_update {
+            // Download, verify the fingerprint, install (Windows asks for permission);
+            // fall back to the release page if that cannot start.
+            if let Some((msi, sha256)) = newer_installer(&self.cfg.chewing_tsf)
+                && start_installer_update(&msi, &sha256).is_ok()
+            {
+                return;
+            }
             open_url(&self.cfg.update_config.current_update_info_url);
             return;
         }
         let result = check_for_update_now(&self.cfg.chewing_tsf, &mut self.cfg.update_config);
-        let _ = self.update_lang_buttons();
         let text = match result {
             UpdateCheck::Available => {
                 open_url(&self.cfg.update_config.current_update_info_url);

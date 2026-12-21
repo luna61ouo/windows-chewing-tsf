@@ -156,10 +156,16 @@ impl MixedComposer {
         if self.raw.is_empty() {
             return MixedAction::PassThrough;
         }
-        let whole = std::mem::take(&mut self.raw);
-        match whole_as_first_tone(&whole) {
-            Some(syllable) => MixedAction::Convert(syllable),
-            None => MixedAction::CommitText(format!("{whole} ")),
+        // Chinese first (12-21): space works like a tone key for the first tone. The
+        // longest tail that is a valid syllable becomes Chinese and what is before it
+        // is dropped; English needs Enter. Only a buffer with no syllable at its end
+        // goes out as English + space.
+        match backtrack(&self.raw, ' ', "") {
+            Some(syllable) => {
+                self.raw.clear();
+                MixedAction::Convert(syllable)
+            }
+            None => MixedAction::CommitText(format!("{} ", std::mem::take(&mut self.raw))),
         }
     }
 
@@ -195,19 +201,6 @@ fn backtrack(buffer: &str, tone_key: char, mark: &str) -> Option<MixedSyllable> 
         let dropped: String = chars[..split].iter().collect();
         build(&chars[split..], &tone_key.to_string(), mark, dropped)
     })
-}
-
-/// 空白：整段剛好是一個一聲的合法字（可亂序、不刪鍵）。
-fn whole_as_first_tone(buffer: &str) -> Option<MixedSyllable> {
-    let chars: Vec<char> = buffer.chars().collect();
-    let mut used = HashSet::new();
-    for &c in &chars {
-        let symbol = key_to_symbol(c)?;
-        if !used.insert(slot_of(symbol)) {
-            return None;
-        }
-    }
-    build(&chars, " ", "", String::new())
 }
 
 /// keys 裡每個位置最多一個鍵（呼叫端保證），排成標準順序再查表。
@@ -300,10 +293,14 @@ mod tests {
     }
 
     #[test]
-    fn space_keeps_english() {
+    fn space_without_syllable_stays_english() {
         let mut c = MixedComposer::default();
-        assert_eq!(type_keys("hello ", &mut c).pop(), Some(MixedAction::CommitText("hello ".into())));
-        assert_eq!(type_keys("ok ", &mut c).pop(), Some(MixedAction::CommitText("ok ".into())));
+        assert_eq!(type_keys("abc ", &mut c).pop(), Some(MixedAction::CommitText("abc ".into())));
+    }
+
+    #[test]
+    fn space_takes_tail_like_tone_key() {
+        assert_eq!(converted("eupvrvupv "), vec![syl("ㄒㄧㄣ", "vup ", "eupvrv")]);
     }
 
     #[test]
