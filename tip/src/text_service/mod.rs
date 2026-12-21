@@ -145,7 +145,15 @@ impl ITfFunctionProvider_Impl for TextService_Impl {
 
 impl IFnRunCommand_Impl for TextService_Impl {
     unsafe fn on_command(&self, id: u32, cmd_type: CommandType) {
-        let mut borrowed_ts = self.inner.borrow_mut();
+        // Re-entered while another callback still holds the service (a focus or key
+        // event during the tray menu or a message box): fall through to the 'no service'
+        // branch instead of panicking, which aborts the host process (killed explorer.exe).
+        let mut idle = None;
+        let mut busy_guard = self.inner.try_borrow_mut().ok();
+        let borrowed_ts = match busy_guard.as_deref_mut() {
+            Some(ts) => ts,
+            None => &mut idle,
+        };
         let Some(ts) = borrowed_ts.as_mut() else {
             return;
         };
@@ -241,7 +249,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
             }
             let thread_cookies = self.thread_cookies.take();
 
-            if let Some(ts) = self.inner.borrow_mut().take() {
+            if let Some(ts) = self.inner.try_borrow_mut().ok().and_then(|mut b| b.take()) {
                 let thread_mgr = ts.deactivate();
 
                 // Remove event sinks
@@ -302,7 +310,15 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
         if self.key_busy.get() {
             return Ok(());
         }
-        let mut borrowed_ts = self.inner.borrow_mut();
+        // Re-entered while another callback still holds the service (a focus or key
+        // event during the tray menu or a message box): fall through to the 'no service'
+        // branch instead of panicking, which aborts the host process (killed explorer.exe).
+        let mut idle = None;
+        let mut busy_guard = self.inner.try_borrow_mut().ok();
+        let borrowed_ts = match busy_guard.as_deref_mut() {
+            Some(ts) => ts,
+            None => &mut idle,
+        };
         let Some(ts) = borrowed_ts.as_mut() else {
             debug!("nested borrow - abort on_set_focus");
             return Ok(());
@@ -331,7 +347,15 @@ impl ITfThreadFocusSink_Impl for TextService_Impl {
     fn OnSetThreadFocus(&self) -> Result<()> {
         let _fp = FpGuard::enter();
         debug!("on_set_thread_focus");
-        let mut borrowed_ts = self.inner.borrow_mut();
+        // Re-entered while another callback still holds the service (a focus or key
+        // event during the tray menu or a message box): fall through to the 'no service'
+        // branch instead of panicking, which aborts the host process (killed explorer.exe).
+        let mut idle = None;
+        let mut busy_guard = self.inner.try_borrow_mut().ok();
+        let borrowed_ts = match busy_guard.as_deref_mut() {
+            Some(ts) => ts,
+            None => &mut idle,
+        };
         let Some(ts) = borrowed_ts.as_mut() else {
             return Ok(());
         };
@@ -362,7 +386,15 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         let _fp = FpGuard::enter();
         debug!(wparam:?, lparam:?; "on_test_keydown");
         let should_handle = {
-            let mut borrowed_ts = self.inner.borrow_mut();
+            // Re-entered while another callback still holds the service (a focus or key
+            // event during the tray menu or a message box): fall through to the 'no service'
+            // branch instead of panicking, which aborts the host process (killed explorer.exe).
+            let mut idle = None;
+            let mut busy_guard = self.inner.try_borrow_mut().ok();
+            let borrowed_ts = match busy_guard.as_deref_mut() {
+                Some(ts) => ts,
+                None => &mut idle,
+            };
             let Some(ts) = borrowed_ts.as_mut() else {
                 return Ok(FALSE);
             };
@@ -383,7 +415,15 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         let _fp = FpGuard::enter();
         debug!(wparam:?, lparam:?; "on_test_keyup");
         let should_handle = {
-            let mut borrowed_ts = self.inner.borrow_mut();
+            // Re-entered while another callback still holds the service (a focus or key
+            // event during the tray menu or a message box): fall through to the 'no service'
+            // branch instead of panicking, which aborts the host process (killed explorer.exe).
+            let mut idle = None;
+            let mut busy_guard = self.inner.try_borrow_mut().ok();
+            let borrowed_ts = match busy_guard.as_deref_mut() {
+                Some(ts) => ts,
+                None => &mut idle,
+            };
             let Some(ts) = borrowed_ts.as_mut() else {
                 return Ok(FALSE);
             };
@@ -411,7 +451,15 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         debug!(wparam:?, lparam:?; "on_keydown");
         self.key_busy.set(true);
         let handled = {
-            let mut borrowed_ts = self.inner.borrow_mut();
+            // Re-entered while another callback still holds the service (a focus or key
+            // event during the tray menu or a message box): fall through to the 'no service'
+            // branch instead of panicking, which aborts the host process (killed explorer.exe).
+            let mut idle = None;
+            let mut busy_guard = self.inner.try_borrow_mut().ok();
+            let borrowed_ts = match busy_guard.as_deref_mut() {
+                Some(ts) => ts,
+                None => &mut idle,
+            };
             let Some(ts) = borrowed_ts.as_mut() else {
                 return Ok(FALSE);
             };
@@ -433,7 +481,15 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         debug!(wparam:?, lparam:?; "on_keyup");
         self.key_busy.set(false);
         let handled = {
-            let mut borrowed_ts = self.inner.borrow_mut();
+            // Re-entered while another callback still holds the service (a focus or key
+            // event during the tray menu or a message box): fall through to the 'no service'
+            // branch instead of panicking, which aborts the host process (killed explorer.exe).
+            let mut idle = None;
+            let mut busy_guard = self.inner.try_borrow_mut().ok();
+            let borrowed_ts = match busy_guard.as_deref_mut() {
+                Some(ts) => ts,
+                None => &mut idle,
+            };
             let Some(ts) = borrowed_ts.as_mut() else {
                 return Ok(FALSE);
             };
