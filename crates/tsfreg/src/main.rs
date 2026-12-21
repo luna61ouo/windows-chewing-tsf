@@ -22,11 +22,11 @@ windows::core::link!("input.dll" "system" fn InstallLayoutOrTip(psz: *const u16,
 const ILOT_INSTALL: u32 = 0x00000000;
 // const ILOT_UNINSTALL: u32 = 0x00000001;
 
-const CHEWING_TSF_CLSID: GUID = GUID::from_u128(0x13F2EF08_575C_4D8C_88E0_F67BB8052B84);
-const CHEWING_ZH_TW_PROFILE_GUID: GUID = GUID::from_u128(0xCE45F71D_CE79_41D1_967D_640B65A380E3);
-const CHEWING_ZH_CN_PROFILE_GUID: GUID = GUID::from_u128(0x9063E7CC_225E_4CEA_B7A1_2B0FB12A75CF);
+const CHEWING_TSF_CLSID: GUID = GUID::from_u128(0xCC4E1715_A0EC_4108_B4D4_7FCADCDF84E6);
+const CHEWING_ZH_TW_PROFILE_GUID: GUID = GUID::from_u128(0x50C6F4FD_5C73_4044_A54C_38330575961C);
+const CHEWING_ZH_CN_PROFILE_GUID: GUID = GUID::from_u128(0x4094A7FF_F82A_40E3_8C9C_1E6E1262F9D8);
 const CHEWING_TIP_DESC: PCWSTR =
-    w!("0x0404:{13F2EF08-575C-4D8C-88E0-F67BB8052B84}{CE45F71D-CE79-41D1-967D-640B65A380E3}");
+    w!("0x0404:{CC4E1715-A0EC-4108-B4D4-7FCADCDF84E6}{50C6F4FD-5C73-4044-A54C-38330575961C}");
 
 const CATEGORIES: [GUID; 7] = [
     GUID_TFCAT_TIP_KEYBOARD,
@@ -39,7 +39,7 @@ const CATEGORIES: [GUID; 7] = [
 ];
 
 fn register(icon_path: &Path) -> Result<()> {
-    println!("註冊新酷音輸入法");
+    println!("註冊露娜輸入法");
     unsafe {
         let input_processor_profile_mgr: ITfInputProcessorProfileMgr =
             CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
@@ -55,7 +55,7 @@ fn register(icon_path: &Path) -> Result<()> {
             &CHEWING_TSF_CLSID,
             lcid as u16,
             &CHEWING_ZH_TW_PROFILE_GUID,
-            w!("新酷音輸入法").as_wide(),
+            w!("露娜輸入法").as_wide(),
             &pw_icon_path,
             0,
             HKL::default(),
@@ -72,7 +72,7 @@ fn register(icon_path: &Path) -> Result<()> {
             &CHEWING_TSF_CLSID,
             lcid as u16,
             &CHEWING_ZH_CN_PROFILE_GUID,
-            w!("新酷音输入法").as_wide(),
+            w!("露娜输入法").as_wide(),
             &pw_icon_path,
             0,
             HKL::default(),
@@ -100,7 +100,7 @@ fn register(icon_path: &Path) -> Result<()> {
 }
 
 fn unregister() -> Result<()> {
-    println!("取消註冊新酷音輸入法");
+    println!("取消註冊露娜輸入法");
     unsafe {
         let input_processor_profile_mgr: ITfInputProcessorProfileMgr =
             CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
@@ -143,7 +143,7 @@ fn unregister() -> Result<()> {
 }
 
 fn enable() {
-    println!("啟用新酷音輸入法");
+    println!("啟用露娜輸入法");
     unsafe {
         InstallLayoutOrTip(CHEWING_TIP_DESC.as_ptr(), ILOT_INSTALL);
     }

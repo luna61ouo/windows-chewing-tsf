@@ -99,7 +99,7 @@ pub fn program_dir() -> Result<PathBuf, ShellError> {
                 .or_else(|_| std::env::var("ProgramFiles"))
                 .or_else(|_| std::env::var("ProgramFiles(x86)"))?,
         )
-        .join("ChewingTextService"))
+        .join("LunaIME"))
     })
 }
 

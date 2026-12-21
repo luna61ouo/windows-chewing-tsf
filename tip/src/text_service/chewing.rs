@@ -76,11 +76,11 @@ use crate::text_service::key_event::{KeymapOp, SimulatedKeyboard};
 use crate::text_service::lang_bar::LangBarFactory;
 use crate::ui::gfx::color_s;
 
-const GUID_MODE_BUTTON: GUID = GUID::from_u128(0xB59D51B9_B832_40D2_9A8D_56959372DDC7);
-const GUID_SHAPE_TYPE_BUTTON: GUID = GUID::from_u128(0x5325DBF5_5FBE_467B_ADF0_2395BE9DD2BB);
-const GUID_SETTINGS_BUTTON: GUID = GUID::from_u128(0x4FAFA520_2104_407E_A532_9F1AAB7751CD);
+const GUID_MODE_BUTTON: GUID = GUID::from_u128(0xC2D03ABC_0CCF_4D0D_997F_D9E501019968);
+const GUID_SHAPE_TYPE_BUTTON: GUID = GUID::from_u128(0x581A0C42_97B7_4871_AD32_366D4293C9D2);
+const GUID_SETTINGS_BUTTON: GUID = GUID::from_u128(0x9EDBF4F4_5A89_4964_AEF0_A297B611EA16);
 
-pub(crate) const CLSID_TEXT_SERVICE: GUID = GUID::from_u128(0x13F2EF08_575C_4D8C_88E0_F67BB8052B84);
+pub(crate) const CLSID_TEXT_SERVICE: GUID = GUID::from_u128(0xCC4E1715_A0EC_4108_B4D4_7FCADCDF84E6);
 
 impl_context_error!(TsfError);
 
@@ -1055,15 +1055,15 @@ impl ChewingTextService {
                         error!("unable to toggle lang mode: {error}");
                     }
                 }
-                ID_HASHED => open_url("chewing-editor://open"),
-                ID_CONFIG => open_url("chewing-preferences://config"),
+                ID_HASHED => open_url("luna-ime-editor://open"),
+                ID_CONFIG => open_url("luna-ime-preferences://config"),
                 ID_OUTPUT_SIMP_CHINESE => {
                     if let Err(error) = self.toggle_simp_chinese() {
                         error!("unable to toggle simplified chinese: {error}");
                     }
                 }
                 ID_CHECK_NEW_VER => self.on_check_update_menu(),
-                ID_ABOUT => open_url("chewing-preferences://about"),
+                ID_ABOUT => open_url("luna-ime-preferences://about"),
                 ID_WEBSITE => open_url("https://chewing.im/"),
                 ID_GROUP => open_url("https://groups.google.com/group/chewing-devel"),
                 ID_BUGREPORT => open_url("https://github.com/luna61ouo/windows-chewing-tsf/issues"),
@@ -2310,7 +2310,7 @@ fn message_box(text: &str, ask: bool) -> bool {
         MB_YESNO, MessageBoxW,
     };
     let text = HSTRING::from(text);
-    let caption = HSTRING::from("新酷音輸入法");
+    let caption = HSTRING::from("露娜輸入法");
     let buttons = if ask {
         MB_YESNO | MB_ICONQUESTION
     } else {

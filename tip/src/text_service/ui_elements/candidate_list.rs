@@ -670,7 +670,7 @@ impl ITfUIElement_Impl for CandidateList_Impl {
     }
 
     fn GetGUID(&self) -> WindowsResult<GUID> {
-        Ok(GUID::from_u128(0x4b7f55c3_2ae5_4077_a1c0_d17c5cb3c88a))
+        Ok(GUID::from_u128(0xD163C291_FD44_4182_9F4D_DA8B030D894E))
     }
 
     fn Show(&self, show: BOOL) -> WindowsResult<()> {

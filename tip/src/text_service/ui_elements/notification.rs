@@ -447,7 +447,7 @@ impl ITfUIElement_Impl for Notification_Impl {
     }
 
     fn GetGUID(&self) -> WindowsResult<GUID> {
-        Ok(GUID::from_u128(0x80cd1c64_5c4a_4478_8690_20c489534629))
+        Ok(GUID::from_u128(0xE67DD2D6_7A6D_4508_B72B_E413D6964C92))
     }
 
     fn Show(&self, show: BOOL) -> WindowsResult<()> {

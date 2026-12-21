@@ -150,7 +150,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
-$title = '新酷音輸入法'
+$title = '露娜輸入法'
 $ver = $env:CHEWING_NEW_VERSION
 function Show-Msg($text, $icon) {
     [System.Windows.Forms.MessageBox]::Show($text, $title, [System.Windows.Forms.MessageBoxButtons]::OK, $icon,

@@ -45,7 +45,7 @@ let
   prefsSrc = builtins.fetchGit {
     url = "https://github.com/luna61ouo/windows-chewing-preferences";
     ref = "luna-main";
-    rev = "e0da008dc970a6a48474a030fc46ee407b4fa396";
+    rev = "4e261b177fc9df5b642b6187a0147f59935357a5";
   };
   prefs = pkgs.callPackage (prefsSrc + "/package.nix") { };
   editor = pkgs.callPackage (sources.windows-chewing-editor + "/package.nix") { };

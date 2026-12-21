@@ -3,17 +3,21 @@
 <?include version.wxi?>
 
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-    <Package Name="新酷音輸入法 (TSF)" Codepage="65001" Language="1028" Manufacturer="新酷音輸入法開發團隊" Version="$(var.Version)" UpgradeStrategy="majorUpgrade" UpgradeCode="8085e4ce-205d-4c44-9450-59ba34163b2a">
+    <Package Name="露娜輸入法" Codepage="65001" Language="1028" Manufacturer="Luna IME（以新酷音為基礎）" Version="$(var.Version)" UpgradeStrategy="majorUpgrade" UpgradeCode="0774917a-ce35-4a5c-aea5-585cc796db61">
         <MajorUpgrade AllowDowngrades="yes" />
+        <!-- Our earlier builds still used the 新酷音 UpgradeCode and identity; remove them on install. -->
+        <Upgrade Id="8085e4ce-205d-4c44-9450-59ba34163b2a">
+            <UpgradeVersion Minimum="26.12.788" IncludeMinimum="yes" Property="OLDLUNAFORKFOUND" IgnoreRemoveFailure="yes" />
+        </Upgrade>
         <MediaTemplate CompressionLevel="mszip" EmbedCab="yes" />
         <Property Id="PROCESSOR_ARCHITECTURE" Secure="yes">
             <RegistrySearch Id="ProcessorArchitectureValue" Type="raw" Root="HKLM" Key="System\CurrentControlSet\Control\Session Manager\Environment" Name="PROCESSOR_ARCHITECTURE" />
         </Property>
         <StandardDirectory Id="ProgramMenuFolder">
-            <Directory Id="ApplicationProgramsFolder" Name="新酷音輸入法 (TSF)" />
+            <Directory Id="ApplicationProgramsFolder" Name="露娜輸入法" />
         </StandardDirectory>
         <StandardDirectory Id="ProgramFiles64Folder">
-            <Directory Id="INSTALLFOLDER64" Name="ChewingTextService">
+            <Directory Id="INSTALLFOLDER64" Name="LunaIME">
                 <Directory Id="Dictionary" Name="Dictionary">
                     <File Id="dict.swkb.dat" Source="Dictionary\swkb.dat" />
                     <File Id="dict.symbols.dat" Source="Dictionary\symbols.dat" />
@@ -23,7 +27,7 @@
                 </Directory>
                 <Component>
                     <File Id="ChewingPreferences.exe" Source="ChewingPreferences.exe" KeyPath="yes">
-                        <Shortcut Advertise="yes" Icon="icon.exe" Name="設定新酷音輸入法" Directory="ApplicationProgramsFolder" />
+                        <Shortcut Advertise="yes" Icon="icon.exe" Name="設定露娜輸入法" Directory="ApplicationProgramsFolder" />
                     </File>
                     <RemoveFolder Directory="ApplicationProgramsFolder" On="uninstall" />
                 </Component>
@@ -44,11 +48,11 @@
                 <Component >
                     <File Id="x64.chewing_tip_x64.dll" Source="x64\chewing_tip_x64.dll"  Name="chewing_tip_x64_$(var.VersionSuffix).dll" />
                 </Component>
-                <Component Guid="fd558430-35f7-49b5-8408-b42befcb4f32" Id="ServerChewingTipX64" Condition="PROCESSOR_ARCHITECTURE = &quot;AMD64&quot;">
-                    <Class Advertise="no" Context="InprocServer32" Description="新酷音輸入法 (TSF)" Id="13F2EF08-575C-4D8C-88E0-F67BB8052B84" IconIndex="0" ThreadingModel="apartment" Server="x64.chewing_tip_x64.dll" />
+                <Component Guid="360e2c0f-d111-45ed-84e5-12561afc554d" Id="ServerChewingTipX64" Condition="PROCESSOR_ARCHITECTURE = &quot;AMD64&quot;">
+                    <Class Advertise="no" Context="InprocServer32" Description="露娜輸入法" Id="CC4E1715-A0EC-4108-B4D4-7FCADCDF84E6" IconIndex="0" ThreadingModel="apartment" Server="x64.chewing_tip_x64.dll" />
                 </Component>
-                <Component Guid="010d3ae4-e059-4dbd-be9a-411548e8f869" Id="ServerChewingTipArm64X" Condition="PROCESSOR_ARCHITECTURE = &quot;ARM64&quot;">
-                    <Class Advertise="no" Context="InprocServer32" Description="新酷音輸入法 (TSF)" Id="13F2EF08-575C-4D8C-88E0-F67BB8052B84" IconIndex="0" ThreadingModel="apartment" Server="x64.chewing_tip.dll" />
+                <Component Guid="b74eb0b0-0711-4223-af8f-24d4971e6967" Id="ServerChewingTipArm64X" Condition="PROCESSOR_ARCHITECTURE = &quot;ARM64&quot;">
+                    <Class Advertise="no" Context="InprocServer32" Description="露娜輸入法" Id="CC4E1715-A0EC-4108-B4D4-7FCADCDF84E6" IconIndex="0" ThreadingModel="apartment" Server="x64.chewing_tip.dll" />
                 </Component>
                 <File Id="WebView2Loader.dll" Source="WebView2Loader.dll" />
                 <File Id="chewing_cli.exe" Source="chewing-cli.exe" />
@@ -56,66 +60,66 @@
                 <File Id="version.json" Source="version.json" />
                 <Component >
                     <!-- Main protocol key -->
-                    <RegistryKey Root="HKCR" Key="chewing-preferences">
-                        <RegistryValue Type="string" Value="URL:Chewing Preferences" />
+                    <RegistryKey Root="HKCR" Key="luna-ime-preferences">
+                        <RegistryValue Type="string" Value="URL:Luna IME Preferences" />
                         <RegistryValue Name="URL Protocol" Type="string" Value="" />
                     </RegistryKey>
                     <!-- Default icon -->
-                    <RegistryKey Root="HKCR" Key="chewing-preferences\DefaultIcon">
+                    <RegistryKey Root="HKCR" Key="luna-ime-preferences\DefaultIcon">
                         <RegistryValue Type="string" Value="[INSTALLFOLDER64]ChewingPreferences.exe,0" />
                     </RegistryKey>
                     <!-- Shell command -->
-                    <RegistryKey Root="HKCR" Key="chewing-preferences\shell\open\command">
+                    <RegistryKey Root="HKCR" Key="luna-ime-preferences\shell\open\command">
                         <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER64]ChewingPreferences.exe&quot; &quot;%1&quot;" />
                     </RegistryKey>
                     <!-- Main protocol key -->
-                    <RegistryKey Root="HKCR" Key="chewing-editor">
-                        <RegistryValue Type="string" Value="URL:Chewing Editor" />
+                    <RegistryKey Root="HKCR" Key="luna-ime-editor">
+                        <RegistryValue Type="string" Value="URL:Luna IME Editor" />
                         <RegistryValue Name="URL Protocol" Type="string" Value="" />
                     </RegistryKey>
                     <!-- Default icon -->
-                    <RegistryKey Root="HKCR" Key="chewing-editor\DefaultIcon">
+                    <RegistryKey Root="HKCR" Key="luna-ime-editor\DefaultIcon">
                         <RegistryValue Type="string" Value="[INSTALLFOLDER64]chewing-editor.exe,0" />
                     </RegistryKey>
                     <!-- Shell command -->
-                    <RegistryKey Root="HKCR" Key="chewing-editor\shell\open\command">
+                    <RegistryKey Root="HKCR" Key="luna-ime-editor\shell\open\command">
                         <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER64]chewing-editor.exe&quot; &quot;%1&quot;" />
                     </RegistryKey>
                     <!-- To keep backward compatiable -->
                     <!-- Main protocol key -->
-                    <RegistryKey Root="HKCR" Key="chewing-update-svc">
-                        <RegistryValue Type="string" Value="URL:Chewing Update Service" />
+                    <RegistryKey Root="HKCR" Key="luna-ime-update-svc">
+                        <RegistryValue Type="string" Value="URL:Luna IME Update Service" />
                         <RegistryValue Name="URL Protocol" Type="string" Value="" />
                     </RegistryKey>
                     <!-- Default icon -->
-                    <RegistryKey Root="HKCR" Key="chewing-update-svc\DefaultIcon">
+                    <RegistryKey Root="HKCR" Key="luna-ime-update-svc\DefaultIcon">
                         <RegistryValue Type="string" Value="[INSTALLFOLDER64]chewing_tip_host.exe,0" />
                     </RegistryKey>
                     <!-- Shell command -->
-                    <RegistryKey Root="HKCR" Key="chewing-update-svc\shell\open\command">
+                    <RegistryKey Root="HKCR" Key="luna-ime-update-svc\shell\open\command">
                         <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER64]chewing_tip_host.exe&quot; &quot;%1&quot;" />
                     </RegistryKey>
                     <!-- Main protocol key -->
-                    <RegistryKey Root="HKCR" Key="chewing-tip-host">
-                        <RegistryValue Type="string" Value="URL:Chewing TIP Host" />
+                    <RegistryKey Root="HKCR" Key="luna-ime-tip-host">
+                        <RegistryValue Type="string" Value="URL:Luna IME TIP Host" />
                         <RegistryValue Name="URL Protocol" Type="string" Value="" />
                     </RegistryKey>
                     <!-- Default icon -->
-                    <RegistryKey Root="HKCR" Key="chewing-tip-host\DefaultIcon">
+                    <RegistryKey Root="HKCR" Key="luna-ime-tip-host\DefaultIcon">
                         <RegistryValue Type="string" Value="[INSTALLFOLDER64]chewing_tip_host.exe,0" />
                     </RegistryKey>
                     <!-- Shell command -->
-                    <RegistryKey Root="HKCR" Key="chewing-tip-host\shell\open\command">
+                    <RegistryKey Root="HKCR" Key="luna-ime-tip-host\shell\open\command">
                         <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER64]chewing_tip_host.exe&quot; &quot;%1&quot;" />
                     </RegistryKey>
                 </Component>
             </Directory>
         </StandardDirectory>
         <StandardDirectory Id="ProgramFilesFolder">
-            <Directory Id="INSTALLFOLDER32" Name="ChewingTextService">
+            <Directory Id="INSTALLFOLDER32" Name="LunaIME">
                 <Component Bitness="always32">
                     <File Id="x86.chewing_tip.dll" Source="x86\chewing_tip.dll" Name="chewing_tip_$(var.VersionSuffix).dll">
-                        <Class Advertise="no" Context="InprocServer32" Description="新酷音輸入法 (TSF)" Id="13F2EF08-575C-4D8C-88E0-F67BB8052B84" IconIndex="0" ThreadingModel="apartment" />
+                        <Class Advertise="no" Context="InprocServer32" Description="露娜輸入法" Id="CC4E1715-A0EC-4108-B4D4-7FCADCDF84E6" IconIndex="0" ThreadingModel="apartment" />
                     </File>
                 </Component>
             </Directory>
