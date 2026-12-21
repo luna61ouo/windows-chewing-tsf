@@ -41,7 +41,13 @@ let
 
   chewing-cli = pkgs.callPackage ./nix/chewing-cli.nix { target = targets.x64; };
 
-  prefs = pkgs.callPackage (sources.windows-chewing-preferences + "/package.nix") { };
+  # Fork of windows-chewing-preferences with the mixed-input checkbox (fork-only change).
+  prefsSrc = builtins.fetchGit {
+    url = "https://github.com/luna61ouo/windows-chewing-preferences";
+    ref = "luna-main";
+    rev = "aee4f9255807f20c3e2008b82b5fa130e5e20aef";
+  };
+  prefs = pkgs.callPackage (prefsSrc + "/package.nix") { };
   editor = pkgs.callPackage (sources.windows-chewing-editor + "/package.nix") { };
 
   wix-cli = pkgs.callPackage ./nix/wix-cli.nix { };
