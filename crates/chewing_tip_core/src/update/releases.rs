@@ -11,6 +11,8 @@ pub(crate) struct Release {
     /// Direct installer download (optional) and its SHA-256 in hex.
     pub(crate) msi: String,
     pub(crate) sha256: String,
+    /// What changed, one item per line (optional).
+    pub(crate) notes: String,
 }
 
 // Mixed-input fork: check our own release list, so the tray never offers the official
@@ -50,6 +52,7 @@ pub(crate) fn fetch_releases() -> Result<Vec<Release>, FetchReleasesError> {
                     url: child("url"),
                     msi: child("msi"),
                     sha256: child("sha256"),
+                    notes: child("notes"),
                 })
             }
         }

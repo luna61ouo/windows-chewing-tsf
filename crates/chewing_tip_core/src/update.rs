@@ -104,8 +104,18 @@ fn check(tsf_config: &ChewingTsfConfig, cfg: &mut CheckUpdateConfig, force: bool
 const INSTALLER_PREFIX: &str =
     "https://github.com/luna61ouo/windows-chewing-tsf/releases/download/";
 
-/// The installer (url, sha256) of a release newer than this build, if the list has one.
-pub fn newer_installer(tsf_config: &ChewingTsfConfig) -> Option<(String, String)> {
+/// A newer release this build can download and install by itself.
+pub struct UpdateOffer {
+    pub current_version: String,
+    pub version: String,
+    pub msi: String,
+    pub sha256: String,
+    /// What changed, one item per line (may be empty).
+    pub notes: String,
+}
+
+/// The newest release above this build that has a verifiable installer, if any.
+pub fn newer_installer(tsf_config: &ChewingTsfConfig) -> Option<UpdateOffer> {
     let dll_version = version::chewing_product_version();
     let releases = releases::fetch_releases().ok()?;
     releases
@@ -117,35 +127,115 @@ pub fn newer_installer(tsf_config: &ChewingTsfConfig) -> Option<(String, String)
                 && rel.sha256.len() == 64
                 && rel.sha256.chars().all(|c| c.is_ascii_hexdigit())
         })
-        .map(|rel| (rel.msi, rel.sha256))
+        .map(|rel| UpdateOffer {
+            current_version: dll_version
+                .strip_suffix(".0")
+                .unwrap_or(&dll_version)
+                .to_string(),
+            version: rel.version,
+            msi: rel.msi,
+            sha256: rel.sha256,
+            notes: rel
+                .notes
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        })
 }
 
 const UPDATE_SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
 $title = '新酷音輸入法'
+$ver = $env:CHEWING_NEW_VERSION
+function Show-Msg($text, $icon) {
+    [System.Windows.Forms.MessageBox]::Show($text, $title, [System.Windows.Forms.MessageBoxButtons]::OK, $icon,
+        [System.Windows.Forms.MessageBoxDefaultButton]::Button1,
+        [System.Windows.Forms.MessageBoxOptions]::DefaultDesktopOnly) | Out-Null
+}
+$f = Join-Path $env:TEMP ('chewing-update-' + [guid]::NewGuid().ToString('N') + '.msi')
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $f = Join-Path $env:TEMP ('chewing-update-' + [guid]::NewGuid().ToString('N') + '.msi')
-    Invoke-WebRequest -UseBasicParsing -Uri $env:CHEWING_MSI_URL -OutFile $f
+    # Download with a visible progress window and a cancel button.
+    $st = @{ state = 'running'; err = '' }
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = $title + ' 更新'
+    $form.ClientSize = New-Object System.Drawing.Size(400, 112)
+    $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
+    $form.TopMost = $true
+    $form.Font = New-Object System.Drawing.Font('Microsoft JhengHei UI', 9)
+    $label = New-Object System.Windows.Forms.Label
+    $label.SetBounds(16, 14, 368, 20)
+    $label.Text = "正在下載新版本 $ver …"
+    $bar = New-Object System.Windows.Forms.ProgressBar
+    $bar.SetBounds(16, 40, 368, 18)
+    $cancel = New-Object System.Windows.Forms.Button
+    $cancel.SetBounds(304, 74, 80, 28)
+    $cancel.Text = '取消'
+    $form.Controls.AddRange(@($label, $bar, $cancel))
+    $wc = New-Object System.Net.WebClient
+    $wc.add_DownloadProgressChanged({
+        param($s, $e)
+        # Set past the value and back, so Windows draws it at once instead of animating behind.
+        $v = [Math]::Min(100, [Math]::Max(0, $e.ProgressPercentage))
+        if ($v -lt 100) { $bar.Value = $v + 1; $bar.Value = $v } else { $bar.Value = 100; $bar.Value = 99; $bar.Value = 100 }
+        $label.Text = "正在下載新版本 $ver … $($e.ProgressPercentage)%"
+    })
+    $wc.add_DownloadFileCompleted({
+        param($s, $e)
+        if ($e.Cancelled) { $st.state = 'cancelled' }
+        elseif ($e.Error) { $st.state = 'failed'; $st.err = $e.Error.Message }
+        else { $st.state = 'done'; $label.Text = '下載完成，正在核對檔案…'; $form.Refresh() }
+        $form.Close()
+    })
+    $cancel.add_Click({ $cancel.Enabled = $false; $label.Text = '正在取消…'; $wc.CancelAsync() })
+    $form.add_FormClosing({
+        param($s, $e)
+        if ($st.state -eq 'running') { $e.Cancel = $true; $wc.CancelAsync() }
+    })
+    $form.add_Shown({ $form.Activate(); $wc.DownloadFileAsync([Uri]$env:CHEWING_MSI_URL, $f) })
+    [void]$form.ShowDialog()
+    $form.Dispose()
+    if ($st.state -eq 'cancelled') { Remove-Item $f -ErrorAction SilentlyContinue; exit 0 }
+    if ($st.state -ne 'done') { throw ('下載失敗：' + $st.err) }
+
     $h = (Get-FileHash -Algorithm SHA256 -Path $f).Hash
     if ($h -ne $env:CHEWING_MSI_SHA256.ToUpper()) {
         Remove-Item $f -ErrorAction SilentlyContinue
-        [System.Windows.Forms.MessageBox]::Show('下載的安裝檔指紋不符，已取消更新。', $title) | Out-Null
+        Show-Msg '下載的安裝檔跟發佈的指紋不符，為了安全已取消更新。' ([System.Windows.Forms.MessageBoxIcon]::Warning)
         exit 1
     }
-    $p = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $f + '"'), '/passive', '/norestart') -Verb RunAs -Wait -PassThru
-    Remove-Item $f -ErrorAction SilentlyContinue
-    if ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010) {
-        [System.Windows.Forms.MessageBox]::Show('新酷音已更新完成。已經開著的程式要重新打開，才會用到新版。', $title) | Out-Null
+    try {
+        $p = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $f + '"'), '/passive', '/norestart') -Verb RunAs -Wait -PassThru
+    } catch {
+        Remove-Item $f -ErrorAction SilentlyContinue
+        Show-Msg '沒有允許變更，已取消更新。' ([System.Windows.Forms.MessageBoxIcon]::Information)
+        exit 0
+    }
+    switch ($p.ExitCode) {
+        { $_ -in 0, 3010 } {
+            Show-Msg "已更新到 $ver。`n`n已經開著的程式要關掉重開，才會用到新版。" ([System.Windows.Forms.MessageBoxIcon]::Information)
+        }
+        1602 { Show-Msg '已取消更新。' ([System.Windows.Forms.MessageBoxIcon]::Information) }
+        default { Show-Msg "安裝程式回傳代碼 $($p.ExitCode)，更新可能沒有完成。" ([System.Windows.Forms.MessageBoxIcon]::Warning) }
     }
 } catch {
-    [System.Windows.Forms.MessageBox]::Show('更新沒有完成：' + $_.Exception.Message, $title) | Out-Null
+    Show-Msg ('更新沒有完成：' + $_.Exception.Message) ([System.Windows.Forms.MessageBoxIcon]::Warning)
+} finally {
+    Remove-Item $f -ErrorAction SilentlyContinue
 }
 "#;
 
-/// Download the installer, check its SHA-256, then run it; Windows asks for permission.
-pub fn start_installer_update(msi_url: &str, sha256: &str) -> std::io::Result<()> {
+/// Download the installer (with a progress window), check its SHA-256, then run it;
+/// Windows asks for permission. Call only after the user agreed to update.
+pub fn start_installer_update(offer: &UpdateOffer) -> std::io::Result<()> {
     use base64::Engine;
     use std::os::windows::process::CommandExt;
     let utf16: Vec<u8> = UPDATE_SCRIPT
@@ -163,8 +253,9 @@ pub fn start_installer_update(msi_url: &str, sha256: &str) -> std::io::Result<()
             "-EncodedCommand",
             &encoded,
         ])
-        .env("CHEWING_MSI_URL", msi_url)
-        .env("CHEWING_MSI_SHA256", sha256)
+        .env("CHEWING_MSI_URL", &offer.msi)
+        .env("CHEWING_MSI_SHA256", &offer.sha256)
+        .env("CHEWING_NEW_VERSION", &offer.version)
         // CREATE_NO_WINDOW
         .creation_flags(0x0800_0000)
         .spawn()

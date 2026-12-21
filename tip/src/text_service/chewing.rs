@@ -2103,14 +2103,34 @@ impl ChewingTextService {
         let has_update = result == UpdateCheck::Available;
         let _ = self.update_lang_buttons();
         if has_update {
-            // Download, verify the fingerprint, install (Windows asks for permission);
-            // fall back to the release page if that cannot start.
-            if let Some((msi, sha256)) = newer_installer(&self.cfg.chewing_tsf)
-                && start_installer_update(&msi, &sha256).is_ok()
-            {
-                return;
+            // Say what is new and let the user decide; only then download (with a
+            // progress window), verify the fingerprint and install.
+            match newer_installer(&self.cfg.chewing_tsf) {
+                Some(offer) => {
+                    let mut text = format!(
+                        "有新版本可以更新。\n\n目前版本：{}\n新版本：{}\n",
+                        offer.current_version, offer.version
+                    );
+                    if !offer.notes.is_empty() {
+                        text.push_str("\n這一版的改變：\n");
+                        for line in offer.notes.lines() {
+                            text.push_str("・");
+                            text.push_str(line.trim_start_matches(['-', '・', ' ']));
+                            text.push('\n');
+                        }
+                    }
+                    text.push_str("\n要現在下載並安裝嗎？\n（下載完成後，Windows 會詢問是否允許變更）");
+                    if message_box(&text, true) && start_installer_update(&offer).is_err() {
+                        open_url(&self.cfg.update_config.current_update_info_url);
+                    }
+                }
+                None => {
+                    // The list has no installer for it: offer the release page instead.
+                    if message_box("有新版本可以下載。\n\n要開啟下載頁面嗎？", true) {
+                        open_url(&self.cfg.update_config.current_update_info_url);
+                    }
+                }
             }
-            open_url(&self.cfg.update_config.current_update_info_url);
             return;
         }
         let text = match result {
@@ -2119,17 +2139,7 @@ impl ChewingTextService {
             UpdateCheck::Failed => "連不上更新伺服器，請稍後再試。",
             UpdateCheck::Skipped => "檢查更新已關閉，可以到設定視窗的「檢查更新」打開。",
         };
-        let text = HSTRING::from(text);
-        let caption = HSTRING::from("新酷音輸入法");
-        unsafe {
-            windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
-                None,
-                windows_core::PCWSTR(text.as_ptr()),
-                windows_core::PCWSTR(caption.as_ptr()),
-                windows::Win32::UI::WindowsAndMessaging::MB_OK
-                    | windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION,
-            );
-        }
+        message_box(text, false);
     }
 
     fn map_sel_key(&self, mut evt: KeyboardEvent) -> KeyboardEvent {
@@ -2239,6 +2249,31 @@ fn keymap_from_kbtype(kbtype: KeyboardLayoutCompat) -> KeymapOp {
         KeyboardLayoutCompat::Colemak => KeymapOp::Ksym(&INVERTED_COLEMAK_MAP),
         _ => KeymapOp::None,
     }
+}
+
+/// A message box in front of everything; with `ask`, Yes/No and true for Yes.
+fn message_box(text: &str, ask: bool) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
+        MB_YESNO, MessageBoxW,
+    };
+    let text = HSTRING::from(text);
+    let caption = HSTRING::from("新酷音輸入法");
+    let buttons = if ask {
+        MB_YESNO | MB_ICONQUESTION
+    } else {
+        MB_OK | MB_ICONINFORMATION
+    };
+    let style = buttons | MB_SETFOREGROUND | MB_TOPMOST;
+    let answer = unsafe {
+        MessageBoxW(
+            None,
+            windows_core::PCWSTR(text.as_ptr()),
+            windows_core::PCWSTR(caption.as_ptr()),
+            style,
+        )
+    };
+    answer == IDYES
 }
 
 /// Keys that move the caret or edit around it; pending English is settled before them.
