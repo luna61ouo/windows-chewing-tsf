@@ -1056,7 +1056,7 @@ impl ChewingTextService {
                         error!("unable to toggle simplified chinese: {error}");
                     }
                 }
-                ID_CHECK_NEW_VER => open_url(&self.cfg.update_config.current_update_info_url),
+                ID_CHECK_NEW_VER => self.on_check_update_menu(),
                 ID_ABOUT => open_url("chewing-preferences://about"),
                 ID_WEBSITE => open_url("https://chewing.im/"),
                 ID_GROUP => open_url("https://groups.google.com/group/chewing-devel"),
@@ -1975,17 +1975,55 @@ impl ChewingTextService {
                 },
             );
         }
+        // Always clickable: "check for updates" normally, "new version available" once found.
+        let has_update = !self.cfg.update_config.current_update_info_url.is_empty();
+        let label = HSTRING::from(if has_update {
+            "有新版本可以下載(&U)"
+        } else {
+            "檢查更新(&U)"
+        });
         unsafe {
-            let _ = EnableMenuItem(
+            let _ = windows::Win32::UI::WindowsAndMessaging::ModifyMenuW(
                 self.popup_menu,
                 ID_CHECK_NEW_VER,
-                match self.cfg.update_config.current_update_info_url.as_str() {
-                    "" => MF_GRAYED,
-                    _ => MF_ENABLED,
-                },
+                windows::Win32::UI::WindowsAndMessaging::MF_BYCOMMAND
+                    | windows::Win32::UI::WindowsAndMessaging::MF_STRING,
+                ID_CHECK_NEW_VER as usize,
+                windows_core::PCWSTR(label.as_ptr()),
             );
+            let _ = EnableMenuItem(self.popup_menu, ID_CHECK_NEW_VER, MF_ENABLED);
         }
         Ok(())
+    }
+
+    fn on_check_update_menu(&mut self) {
+        use chewing_tip_core::update::{UpdateCheck, check_for_update_now};
+        if !self.cfg.update_config.current_update_info_url.is_empty() {
+            open_url(&self.cfg.update_config.current_update_info_url);
+            return;
+        }
+        let result = check_for_update_now(&self.cfg.chewing_tsf, &mut self.cfg.update_config);
+        let _ = self.update_lang_buttons();
+        let text = match result {
+            UpdateCheck::Available => {
+                open_url(&self.cfg.update_config.current_update_info_url);
+                return;
+            }
+            UpdateCheck::UpToDate => "目前已經是最新版本。",
+            UpdateCheck::Failed => "連不上更新伺服器，請稍後再試。",
+            UpdateCheck::Skipped => "檢查更新已關閉，可以到設定視窗的「檢查更新」打開。",
+        };
+        let text = HSTRING::from(text);
+        let caption = HSTRING::from("新酷音輸入法");
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                None,
+                windows_core::PCWSTR(text.as_ptr()),
+                windows_core::PCWSTR(caption.as_ptr()),
+                windows::Win32::UI::WindowsAndMessaging::MB_OK
+                    | windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION,
+            );
+        }
     }
 
     fn map_sel_key(&self, mut evt: KeyboardEvent) -> KeyboardEvent {
