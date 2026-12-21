@@ -16,9 +16,54 @@ use windows::Win32::UI::TextServices::{
     ITfRange, TF_AE_END, TF_ANCHOR_END, TF_ANCHOR_START, TF_CONTEXT_EDIT_CONTEXT_FLAGS,
     TF_DEFAULT_SELECTION, TF_IAS_QUERYONLY, TF_SELECTION, TfActiveSelEnd,
 };
-use windows_core::{BOOL, HSTRING, Interface, Param, Result, implement};
+use windows_core::{BOOL, HSTRING, Interface, PCWSTR, Param, Result, implement};
 
 use super::chewing::CompositionString;
+
+// windows-rs hands an empty `&[u16]` to COM as a dangling pointer (0x2), not NULL.
+// Some text stores read pchText even when cch is 0: Unreal Engine games (Strinova)
+// crashed reading address 0x2 the moment a composition started. TSF allows NULL here,
+// so pass a real NULL for empty text.
+fn text_ptr(text: &[u16]) -> PCWSTR {
+    if text.is_empty() {
+        PCWSTR::null()
+    } else {
+        PCWSTR::from_raw(text.as_ptr())
+    }
+}
+
+unsafe fn insert_text_at_selection(
+    insert_at_selection: &ITfInsertAtSelection,
+    ec: u32,
+    flags: INSERT_TEXT_AT_SELECTION_FLAGS,
+    text: &[u16],
+) -> Result<ITfRange> {
+    unsafe {
+        let mut result__ = core::mem::zeroed();
+        (Interface::vtable(insert_at_selection).InsertTextAtSelection)(
+            Interface::as_raw(insert_at_selection),
+            ec,
+            flags,
+            text_ptr(text),
+            text.len() as i32,
+            &mut result__,
+        )
+        .and_then(|| windows_core::Type::from_abi(result__))
+    }
+}
+
+unsafe fn range_set_text(range: &ITfRange, ec: u32, flags: u32, text: &[u16]) -> Result<()> {
+    unsafe {
+        (Interface::vtable(range).SetText)(
+            Interface::as_raw(range),
+            ec,
+            flags,
+            text_ptr(text),
+            text.len() as i32,
+        )
+        .ok()
+    }
+}
 
 pub(crate) fn request_edit_session(
     context: &ITfContext,
@@ -70,7 +115,8 @@ impl ITfEditSession_Impl for InsertText_Impl {
     fn DoEditSession(&self, ec: u32) -> Result<()> {
         let insert_at_selection: ITfInsertAtSelection = self.context.cast()?;
         unsafe {
-            let range = insert_at_selection.InsertTextAtSelection(
+            let range = insert_text_at_selection(
+                &insert_at_selection,
                 ec,
                 INSERT_TEXT_AT_SELECTION_FLAGS(0),
                 &self.text,
@@ -116,7 +162,8 @@ impl ITfEditSession_Impl for SetCompositionString_Impl {
                 debug!("starting a new composition");
                 let context_composition: ITfContextComposition = self.context.cast()?;
                 let insert_at_selection: ITfInsertAtSelection = self.context.cast()?;
-                let range = insert_at_selection.InsertTextAtSelection(ec, TF_IAS_QUERYONLY, &[])?;
+                let range =
+                    insert_text_at_selection(&insert_at_selection, ec, TF_IAS_QUERYONLY, &[])?;
                 // XXX even though MS document says pSink is optional,
                 // StartComposition fails if NULL is passed.
                 let composition =
@@ -135,7 +182,7 @@ impl ITfEditSession_Impl for SetCompositionString_Impl {
                 // Set text then shift the range to commit the string.
                 // It seems Cicero doesn't handle multiple edit session very well, so we do
                 // the commit and update composition in one single transaction.
-                if let Err(error) = range.SetText(ec, 0, &text) {
+                if let Err(error) = range_set_text(&range, ec, 0, &text) {
                     error!("set composition string failed: {error}");
                 }
                 let mut moved = 0;
