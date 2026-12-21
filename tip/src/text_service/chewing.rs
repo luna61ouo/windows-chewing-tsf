@@ -1640,15 +1640,22 @@ impl ChewingTextService {
     }
 
     /// Feed one ASCII key to chewing (optionally as English) and refresh the screen.
+    /// As English it always lands in the buffer (underlined, Enter commits it), like
+    /// Chinese punctuation does; with auto_commit_symbols an empty buffer would send
+    /// it straight out instead (` ( -> （ had no underline while ` , -> ， had one).
     fn feed_chewing_ascii(&mut self, context: &ITfContext, ch: char, english: bool) -> Result<()> {
         let evt = map_ascii(&QWERTY_MAP, ch as u8);
         if english {
-            let old = self.chewing_editor.editor_options().language_mode;
-            self.chewing_editor
-                .set_editor_options(|opt| opt.language_mode = LanguageMode::English);
+            let old = self.chewing_editor.editor_options();
+            self.chewing_editor.set_editor_options(|opt| {
+                opt.language_mode = LanguageMode::English;
+                opt.auto_commit_symbols = false;
+            });
             self.chewing_editor.process_keyevent(evt);
-            self.chewing_editor
-                .set_editor_options(|opt| opt.language_mode = old);
+            self.chewing_editor.set_editor_options(|opt| {
+                opt.language_mode = old.language_mode;
+                opt.auto_commit_symbols = old.auto_commit_symbols;
+            });
         } else {
             self.chewing_editor.process_keyevent(evt);
         }
@@ -1772,7 +1779,12 @@ impl ChewingTextService {
                 self.squote_open = !self.squote_open;
                 if self.squote_open { "‘" } else { "’" }
             };
-            self.apply_mixed_action(context, MixedAction::CommitText(quote.to_string()))?;
+            // into the buffer at the caret like other punctuation (underlined until Enter)
+            let commit = self.push_into_chewing(quote);
+            if let Err(error) = self.update_candidates(context) {
+                error!("{}", error.report());
+            }
+            self.update_preedit(context, commit)?;
             return Ok(Some(true));
         }
         if evt.code == keycode::KEY_GRAVE
