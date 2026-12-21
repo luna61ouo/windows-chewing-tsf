@@ -141,7 +141,6 @@ BEGIN
         END
         MENUITEM "輸出全形英數字母 (&F)",             ID_SWITCH_SHAPE
         MENUITEM "輸出簡體中文 (&S)",                 ID_OUTPUT_SIMP_CHINESE
-        MENUITEM "中英混打 (&M)",                     ID_MIXED_INPUT
     END
 END
 

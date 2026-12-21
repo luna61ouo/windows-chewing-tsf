@@ -1049,7 +1049,6 @@ impl ChewingTextService {
                         error!("unable to toggle simplified chinese: {error}");
                     }
                 }
-                ID_MIXED_INPUT => self.toggle_mixed_input(),
                 ID_CHECK_NEW_VER => open_url(&self.cfg.update_config.current_update_info_url),
                 ID_ABOUT => open_url("chewing-preferences://about"),
                 ID_WEBSITE => open_url("https://chewing.im/"),
@@ -1697,19 +1696,6 @@ impl ChewingTextService {
         Ok(None)
     }
 
-    fn toggle_mixed_input(&mut self) {
-        let on = !self.cfg.chewing_tsf.enable_mixed_input;
-        self.cfg.chewing_tsf.enable_mixed_input = on;
-        self.mixed.reset();
-        if let Err(error) = Config::save_mixed_flag(on) {
-            error!("unable to save mixed input switch: {}", error.report());
-        }
-        let flag = if on { MF_CHECKED } else { MF_UNCHECKED };
-        unsafe {
-            CheckMenuItem(self.popup_menu, ID_MIXED_INPUT, flag.0);
-        }
-    }
-
     // ---- 中英混打（enable_mixed_input），規則見 mixed.rs ----
     fn mixed_active(&self, evt: &KeyboardEvent) -> bool {
         self.cfg.chewing_tsf.enable_mixed_input
@@ -1882,14 +1868,8 @@ impl ChewingTextService {
 
     /// Applys config changes that should be effective at runtime
     fn apply_runtime_config(&mut self) -> Result<()> {
-        let mixed_flag = if self.cfg.chewing_tsf.enable_mixed_input {
-            MF_CHECKED
-        } else {
+        if !self.cfg.chewing_tsf.enable_mixed_input {
             self.mixed.reset();
-            MF_UNCHECKED
-        };
-        unsafe {
-            CheckMenuItem(self.popup_menu, ID_MIXED_INPUT, mixed_flag.0);
         }
         let cfg = &self.cfg.chewing_tsf;
         self.kbtype = KeyboardLayoutCompat::try_from(cfg.keyboard_layout as u8)
