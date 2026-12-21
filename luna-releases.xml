@@ -2,22 +2,26 @@
 <!-- Release list for the mixed-input fork; read by the tray "check for updates". -->
 <!-- msi + sha256: one-click update (download, verify SHA-256, run msiexec). notes: one item per line, shown before asking. -->
 <releases>
-  <release version="26.12.808" type="development">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.808-mixed8</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.808-mixed8/chewing-mixed-26.12.808.msi</msi>
-    <sha256>b1205d356acce2880a39ea5efdebe617c63e974be81e1a781f861a9f2858d979</sha256>
+  <release version="26.12.817" type="development">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.817-luna1</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.817-luna1/luna-ime-26.12.817.msi</msi>
+    <sha256>ead91575f3f8877b97665df5080116dcfa73654140f1a37be7cdaa92ce12cce3</sha256>
     <notes>
-      標點、引號、全形字都先留在組字區（有底線），按 Enter 才送出
-      打完中文再打引號，不會把前面的中文一起送出
+      改名「露娜輸入法」，換成自己的身分，可以跟官方新酷音同時安裝
+      舊版會自動移除，預設輸入法自動換成露娜輸入法；設定和詞庫照舊
+      新圖示；右鍵選單可以直接開關「使用 Shift 切換中英」
+      更新後新開的視窗如果還沒出現露娜輸入法，登出再登入一次
     </notes>
   </release>
-  <release version="26.12.808" type="stable">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.808-mixed8</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.808-mixed8/chewing-mixed-26.12.808.msi</msi>
-    <sha256>b1205d356acce2880a39ea5efdebe617c63e974be81e1a781f861a9f2858d979</sha256>
+  <release version="26.12.817" type="stable">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.817-luna1</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.817-luna1/luna-ime-26.12.817.msi</msi>
+    <sha256>ead91575f3f8877b97665df5080116dcfa73654140f1a37be7cdaa92ce12cce3</sha256>
     <notes>
-      標點、引號、全形字都先留在組字區（有底線），按 Enter 才送出
-      打完中文再打引號，不會把前面的中文一起送出
+      改名「露娜輸入法」，換成自己的身分，可以跟官方新酷音同時安裝
+      舊版會自動移除，預設輸入法自動換成露娜輸入法；設定和詞庫照舊
+      新圖示；右鍵選單可以直接開關「使用 Shift 切換中英」
+      更新後新開的視窗如果還沒出現露娜輸入法，登出再登入一次
     </notes>
   </release>
 </releases>
