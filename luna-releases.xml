@@ -2,20 +2,22 @@
 <!-- Release list for the mixed-input fork; read by the tray "check for updates". -->
 <!-- msi + sha256: one-click update (download, verify SHA-256, run msiexec). notes: one item per line, shown before asking. -->
 <releases>
-  <release version="26.12.806" type="development">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.806-mixed7</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.806-mixed7/chewing-mixed-26.12.806.msi</msi>
-    <sha256>f10c9d6889bf3ff2891e5b89e890d929a416adea27d2cdb11df220a1b5a5a8fb</sha256>
+  <release version="26.12.808" type="development">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.808-mixed8</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.808-mixed8/chewing-mixed-26.12.808.msi</msi>
+    <sha256>b1205d356acce2880a39ea5efdebe617c63e974be81e1a781f861a9f2858d979</sha256>
     <notes>
-      修正右鍵工作列的新酷音圖示時，檔案總管可能閃退重啟
+      標點、引號、全形字都先留在組字區（有底線），按 Enter 才送出
+      打完中文再打引號，不會把前面的中文一起送出
     </notes>
   </release>
-  <release version="26.12.806" type="stable">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.806-mixed7</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.806-mixed7/chewing-mixed-26.12.806.msi</msi>
-    <sha256>f10c9d6889bf3ff2891e5b89e890d929a416adea27d2cdb11df220a1b5a5a8fb</sha256>
+  <release version="26.12.808" type="stable">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.808-mixed8</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.808-mixed8/chewing-mixed-26.12.808.msi</msi>
+    <sha256>b1205d356acce2880a39ea5efdebe617c63e974be81e1a781f861a9f2858d979</sha256>
     <notes>
-      修正右鍵工作列的新酷音圖示時，檔案總管可能閃退重啟
+      標點、引號、全形字都先留在組字區（有底線），按 Enter 才送出
+      打完中文再打引號，不會把前面的中文一起送出
     </notes>
   </release>
 </releases>
