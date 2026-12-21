@@ -1314,9 +1314,19 @@ impl ChewingTextService {
             let dpi = if dpi == 0 { 96 } else { dpi as i32 };
             let min_line = (self.cfg.chewing_tsf.font_size.max(12) * dpi / 96) * 3 / 2;
             let place = move |n: &ComObject<Notification>, rect: RECT| {
-                let y = rect.bottom.max(rect.top + min_line) + 4;
-                n.set_position(rect.left, y);
-                n.set_position(rect.left, y);
+                let below = rect.bottom.max(rect.top + min_line) + 4;
+                n.set_position(rect.left, below);
+                n.set_position(rect.left, below);
+                // Near the bottom of the screen the window gets clamped back up into the
+                // work area, right over the text; show it above the line instead.
+                if let (Some(h), Some(work_bottom)) =
+                    (n.window_height(), work_area_bottom(rect.left, rect.top))
+                    && below + h > work_bottom
+                {
+                    let above = rect.top - 4 - h;
+                    n.set_position(rect.left, above);
+                    n.set_position(rect.left, above);
+                }
             };
             if let Ok(rect) = self.get_selection_rect(context) {
                 place(n, rect);
@@ -2081,5 +2091,24 @@ fn keymap_from_kbtype(kbtype: KeyboardLayoutCompat) -> KeymapOp {
         KeyboardLayoutCompat::Workman => KeymapOp::Ksym(&INVERTED_WORKMAN_MAP),
         KeyboardLayoutCompat::Colemak => KeymapOp::Ksym(&INVERTED_COLEMAK_MAP),
         _ => KeymapOp::None,
+    }
+}
+
+/// Bottom edge of the work area (screen minus taskbar) of the monitor at (x, y).
+fn work_area_bottom(x: i32, y: i32) -> Option<i32> {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
+    unsafe {
+        let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO {
+            cbSize: mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(monitor, &mut mi).as_bool() {
+            Some(mi.rcWork.bottom)
+        } else {
+            None
+        }
     }
 }
