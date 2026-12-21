@@ -27,7 +27,6 @@ pub(super) const ID_MODE_ICON: u32 = 103;
 pub(super) const ID_HASHED: u32 = 40016;
 pub(super) const ID_CONFIG: u32 = 40017;
 pub(super) const ID_OUTPUT_SIMP_CHINESE: u32 = 40027;
-pub(super) const ID_MIXED_INPUT: u32 = 40028;
 pub(super) const ID_ABOUT: u32 = 40005;
 pub(super) const ID_CHECK_NEW_VER: u32 = 40006;
 pub(super) const ID_WEBSITE: u32 = 40007;
