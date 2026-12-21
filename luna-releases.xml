@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release list for the mixed-input fork; read by the tray "check for updates". -->
+<releases>
+  <release version="26.12.791" type="development">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.791-mixed2</url>
+  </release>
+  <release version="26.12.791" type="stable">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.791-mixed2</url>
+  </release>
+</releases>
