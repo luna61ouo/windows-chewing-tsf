@@ -33,12 +33,15 @@ const CHEWING_TIP_DESC: PCWSTR =
 // The installer removes them, but their entry stays in the user's input method
 // list, and it may have been the default. Only touched when that identity is no
 // longer registered, so an installed official 新酷音 is left alone.
+const OLD_FORK_CLSID: &str = "13F2EF08-575C-4D8C-88E0-F67BB8052B84";
 const OLD_FORK_CLSID_KEY: &str = r"CLSID\{13F2EF08-575C-4D8C-88E0-F67BB8052B84}";
 const OLD_FORK_ZH_TW_ENTRY: &str =
     "0404:{13F2EF08-575C-4D8C-88E0-F67BB8052B84}{CE45F71D-CE79-41D1-967D-640B65A380E3}";
 const OLD_FORK_ZH_TW_DESC: PCWSTR =
     w!("0x0404:{13F2EF08-575C-4D8C-88E0-F67BB8052B84}{CE45F71D-CE79-41D1-967D-640B65A380E3}");
 const USER_PROFILE_KEY: &str = r"Control Panel\International\User Profile";
+const CHEWING_ZH_TW_ENTRY: &str =
+    "0404:{CC4E1715-A0EC-4108-B4D4-7FCADCDF84E6}{50C6F4FD-5C73-4044-A54C-38330575961C}";
 
 const CATEGORIES: [GUID; 7] = [
     GUID_TFCAT_TIP_KEYBOARD,
@@ -170,6 +173,15 @@ fn enable() {
         println!("移除舊版（新酷音身分）留在輸入法清單裡的項目");
         unsafe {
             InstallLayoutOrTip(OLD_FORK_ZH_TW_DESC.as_ptr(), ILOT_UNINSTALL);
+        }
+        // ILOT_DEFPROFILE leaves an explicit default (進階鍵盤設定) alone, and it
+        // may still name the old entry, which makes new windows start in English.
+        if let Ok(key) = CURRENT_USER.options().read().write().open(USER_PROFILE_KEY)
+            && key
+                .get_string("InputMethodOverride")
+                .is_ok_and(|v| v.to_ascii_uppercase().contains(OLD_FORK_CLSID))
+        {
+            let _ = key.set_string("InputMethodOverride", CHEWING_ZH_TW_ENTRY);
         }
         // InstallLayoutOrTip may ignore a profile that is no longer registered.
         for lang in old_fork_entries() {
