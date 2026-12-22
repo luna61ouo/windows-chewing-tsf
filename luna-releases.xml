@@ -2,26 +2,24 @@
 <!-- Release list for the mixed-input fork; read by the tray "check for updates". -->
 <!-- msi + sha256: one-click update (download, verify SHA-256, run msiexec). notes: one item per line, shown before asking. -->
 <releases>
-  <release version="26.12.817" type="development">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.817-luna1</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.817-luna1/luna-ime-26.12.817.msi</msi>
-    <sha256>ead91575f3f8877b97665df5080116dcfa73654140f1a37be7cdaa92ce12cce3</sha256>
+  <release version="26.12.820" type="development">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.820-luna2</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.820-luna2/luna-ime-26.12.820.msi</msi>
+    <sha256>b327b5a960677b20aa3821564bc987f97c0c60d2d7ed5b72b3002a5d2cc71ab4</sha256>
     <notes>
-      改名「露娜輸入法」，換成自己的身分，可以跟官方新酷音同時安裝
-      舊版會自動移除，預設輸入法自動換成露娜輸入法；設定和詞庫照舊
-      新圖示；右鍵選單可以直接開關「使用 Shift 切換中英」
-      更新後新開的視窗如果還沒出現露娜輸入法，登出再登入一次
+      修正右側數字鍵跑到英文前面（LM3886 不會再變成 3886LM）
+      修正可能讓部分遊戲在打字時閃退的問題
+      更新後，已經開著的程式要關掉重開才會換成新版
     </notes>
   </release>
-  <release version="26.12.817" type="stable">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.817-luna1</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.817-luna1/luna-ime-26.12.817.msi</msi>
-    <sha256>ead91575f3f8877b97665df5080116dcfa73654140f1a37be7cdaa92ce12cce3</sha256>
+  <release version="26.12.820" type="stable">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.820-luna2</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.820-luna2/luna-ime-26.12.820.msi</msi>
+    <sha256>b327b5a960677b20aa3821564bc987f97c0c60d2d7ed5b72b3002a5d2cc71ab4</sha256>
     <notes>
-      改名「露娜輸入法」，換成自己的身分，可以跟官方新酷音同時安裝
-      舊版會自動移除，預設輸入法自動換成露娜輸入法；設定和詞庫照舊
-      新圖示；右鍵選單可以直接開關「使用 Shift 切換中英」
-      更新後新開的視窗如果還沒出現露娜輸入法，登出再登入一次
+      修正右側數字鍵跑到英文前面（LM3886 不會再變成 3886LM）
+      修正可能讓部分遊戲在打字時閃退的問題
+      更新後，已經開著的程式要關掉重開才會換成新版
     </notes>
   </release>
 </releases>
