@@ -45,7 +45,7 @@ let
   prefsSrc = builtins.fetchGit {
     url = "https://github.com/luna61ouo/windows-chewing-preferences";
     ref = "luna-main";
-    rev = "4e261b177fc9df5b642b6187a0147f59935357a5";
+    rev = "772fd7f379b6e4b83d5e16d08aa603737afa9920";
   };
   # libchewing looks for the system dictionary under the 新酷音 folder unless told
   # otherwise at build time; ours lives under LunaIME.
