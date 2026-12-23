@@ -34,6 +34,7 @@ pub struct Item {
 pub struct Doc {
     pub settings: Items,
     pub english: Items,
+    pub learned: Items,
     pub chinese: Items,
     /// Kinds of items a newer version added; carried along untouched.
     #[serde(flatten)]
@@ -122,6 +123,7 @@ pub fn merge_doc(a: &Doc, b: &Doc) -> Doc {
     Doc {
         settings: merge(&a.settings, &b.settings),
         english: merge(&a.english, &b.english),
+        learned: merge(&a.learned, &b.learned),
         chinese: merge(&a.chinese, &b.chinese),
         other,
     }
@@ -136,9 +138,11 @@ pub fn values(items: &Items) -> Values {
 
 /// How many items are different, for telling the user what a sync did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Changes {
     pub settings: usize,
     pub english: usize,
+    pub learned: usize,
     pub chinese: usize,
 }
 
@@ -152,11 +156,12 @@ impl Changes {
         Changes {
             settings: count(&a.settings, &b.settings),
             english: count(&a.english, &b.english),
+            learned: count(&a.learned, &b.learned),
             chinese: count(&a.chinese, &b.chinese),
         }
     }
     pub fn total(&self) -> usize {
-        self.settings + self.english + self.chinese
+        self.settings + self.english + self.learned + self.chinese
     }
 }
 
@@ -165,6 +170,7 @@ impl std::fmt::Display for Changes {
         let parts: Vec<String> = [
             (self.settings, "項設定"),
             (self.english, "個英文字"),
+            (self.learned, "個自動學的字"),
             (self.chinese, "個中文詞"),
         ]
         .into_iter()
@@ -191,6 +197,7 @@ pub fn render(doc: &Doc, saved: &Saved) -> String {
     for (name, items) in [
         ("settings", &doc.settings),
         ("english", &doc.english),
+        ("learned", &doc.learned),
         ("chinese", &doc.chinese),
     ] {
         let lines: Vec<String> = items
@@ -428,6 +435,17 @@ mod tests {
         assert_eq!(parse(text.as_bytes()).unwrap(), (doc, saved));
         let empty = render(&Doc::default(), &Saved::default());
         assert_eq!(parse(empty.as_bytes()).unwrap().0, Doc::default());
+    }
+
+    #[test]
+    fn learned_words_written_by_a_newer_version_are_found_after_updating() {
+        // 26.12.828 knows nothing about them, but carries them along.
+        let item = json!({"at": 5, "value": "kicad"});
+        let text = json!({"format": 1, "learned": {"kicad": item}}).to_string();
+        assert_eq!(values(&parse(text.as_bytes()).unwrap().0.learned).len(), 1);
+        let old: Changes =
+            serde_json::from_value(json!({"settings": 1, "english": 2, "chinese": 0})).unwrap();
+        assert_eq!((old.total(), old.learned), (3, 0));
     }
 
     #[test]

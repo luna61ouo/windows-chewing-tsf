@@ -2,11 +2,12 @@
 // Copyright (c) 2026 Kan-Ru Chen
 
 use std::cell::{Cell, Ref, RefCell, RefMut};
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use chewing::editor::zhuyin_layout::{self, KeyboardLayoutCompat, SyllableEditor};
@@ -23,9 +24,10 @@ use chewing::input::keysym::{Keysym, SYM_CAPSLOCK, SYM_LEFTSHIFT, SYM_RIGHTSHIFT
 use chewing::input::{KeyState, KeyboardEvent, keycode, keysym};
 use chewing::zhuyin::Syllable;
 use chewing::input::keymap::{QWERTY_MAP, map_ascii};
-use chewing_tip_core::config::{ChewingTsfConfig, Config, in_msix};
+use chewing_tip_core::config::{ChewingTsfConfig, Config, ConfigError, in_msix};
 use chewing_tip_core::english_words;
 
+use super::learn::{self, Learned};
 use super::mixed::{MixedAction, MixedComposer};
 use chewing_tip_core::shell::{migrate_user_dir, open_url, should_migrate_user_dir};
 use log::{debug, error, info};
@@ -196,6 +198,10 @@ pub(super) struct ChewingTextService {
     mixed: MixedComposer,
     /// 上次混打轉完中文時的組字區（游標、內容）；不一樣了就表示那些字被動過
     mixed_mark: (usize, String),
+    /// exp_learn_english_words: characters being composed that swallowed English
+    eaten_english: learn::Watcher,
+    /// When the last one of them was deleted.
+    last_eaten: Option<Instant>,
     /// 按了 ` 正在等下一個鍵（ms_style_symbols）
     grave_pending: bool,
     /// Next " gives the closing “”” (otherwise the opening “““).
@@ -351,6 +357,8 @@ impl ChewingTextService {
             pending_lang_mode_change: Cell::new(false),
             mixed: Default::default(),
             mixed_mark: Default::default(),
+            eaten_english: Default::default(),
+            last_eaten: None,
             grave_pending: false,
             dquote_open: false,
             squote_open: false,
@@ -1852,6 +1860,7 @@ impl ChewingTextService {
             return Ok(None);
         }
         self.drop_stale_converted();
+        self.watch_for_eaten_english(context, evt);
         let shift = evt.is_state_on(KeyState::Shift);
         let action = if evt.ksym == SYM_SPACE {
             if shift {
@@ -1919,6 +1928,89 @@ impl ChewingTextService {
         }
     }
 
+    /// exp_learn_english_words: did the user just delete a character that had swallowed the
+    /// English typed before it? Call before each key does anything.
+    fn watch_for_eaten_english(&mut self, context: &ITfContext, evt: &KeyboardEvent) {
+        let deletes = evt.ksym == keysym::SYM_BACKSPACE && self.mixed.is_empty();
+        let deleted = self.eaten_english.before_key(
+            self.chewing_editor.len(),
+            self.chewing_editor.cursor(),
+            deletes,
+        );
+        if let Some(deleted) = deleted {
+            self.learn_english(context, |log, now, known| log.deleted(deleted, now, known));
+            self.last_eaten = Some(Instant::now());
+        }
+    }
+
+    /// exp_learn_english_words: English sent on purpose right after such a mistake tells where
+    /// the word ends.
+    fn english_typed_alone(&mut self, context: &ITfContext, text: &str) {
+        let answer_within = Duration::from_secs(learn::ANSWER_WITHIN);
+        if self.last_eaten.is_some_and(|at| at.elapsed() < answer_within) {
+            self.learn_english(context, |log, now, known| log.typed_alone(text, now, known));
+        }
+    }
+
+    /// The log is a file because every application runs its own copy of the input method.
+    fn learn_english(
+        &mut self,
+        context: &ITfContext,
+        change: impl FnOnce(&mut learn::Log, u64, &dyn Fn(&str) -> bool) -> Option<Learned>,
+    ) {
+        if !self.cfg.chewing_tsf.exp_learn_english_words {
+            return;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let saved = Config::load_text(learn::LOG_FILENAME).unwrap_or_default();
+        let mut log = learn::Log::parse(&saved, now);
+        let learned = change(&mut log, now, &|word| self.mixed.is_library_word(word));
+        let result = (|| -> std::result::Result<(), ConfigError> {
+            let log = log.render();
+            if log != saved {
+                Config::save_text(learn::LOG_FILENAME, &log)?;
+            }
+            let Some(Learned { word, instead_of }) = &learned else {
+                return Ok(());
+            };
+            let words = Config::load_text(english_words::LEARNED_FILENAME)?;
+            let mut words: Vec<&str> = words
+                .lines()
+                .filter(|w| Some(*w) != instead_of.as_deref())
+                .collect();
+            words.push(word);
+            Config::save_learned_words(&words.join("\n"))?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            error!("unable to remember an English word: {}", error.report());
+            return;
+        }
+        if let Some(Learned { word, .. }) = learned {
+            self.load_english_words();
+            let said = format!("學會了：{word}");
+            if let Err(error) = self.show_message(context, &said.into(), Duration::from_millis(1500))
+            {
+                error!("unable to show the learned word: {}", error.report());
+            }
+        }
+    }
+
+    /// Read every time: the files are small, and a sync tool may replace them with ones whose
+    /// timestamp is older.
+    fn load_english_words(&mut self) {
+        let mut words = HashMap::new();
+        if self.cfg.chewing_tsf.exp_learn_english_words {
+            let learned = Config::load_text(english_words::LEARNED_FILENAME);
+            words = english_words::lookup_table(&learned.unwrap_or_default());
+        }
+        // how the user spelled it wins
+        words.extend(english_words::lookup_table(&Config::load_english_words()));
+        self.mixed.set_words(words);
+    }
+
     /// Move the pending English into libchewing's own buffer at its cursor, as plain
     /// characters, so it stays where it was typed and goes out in order with the
     /// Chinese around it.
@@ -1926,6 +2018,7 @@ impl ChewingTextService {
         let MixedAction::CommitText(raw) = self.mixed.on_enter() else {
             return Ok(());
         };
+        self.english_typed_alone(context, &raw);
         let committed = self.push_into_chewing(&raw);
         self.update_preedit(context, committed)
     }
@@ -1990,6 +2083,7 @@ impl ChewingTextService {
             MixedAction::PassThrough => return Ok(None),
             MixedAction::Pending => {}
             MixedAction::Convert(syllable) => {
+                let len_before = self.chewing_editor.len();
                 if !syllable.kept.is_empty() {
                     commit = self.push_into_chewing(&syllable.kept);
                 }
@@ -2007,8 +2101,17 @@ impl ChewingTextService {
                     self.mixed.forget_converted();
                 }
                 self.mixed_mark = (self.chewing_editor.cursor(), self.chewing_editor.display());
+                if !commit.is_empty() {
+                    // the front of the buffer went out: every position moved
+                    self.eaten_english.forget();
+                } else if self.cfg.chewing_tsf.exp_learn_english_words {
+                    self.eaten_english.converted(&syllable, len_before);
+                }
             }
-            MixedAction::CommitText(text) => commit = self.commit_mixed_text(&text)?,
+            MixedAction::CommitText(text) => {
+                self.english_typed_alone(context, text.trim_end());
+                commit = self.commit_mixed_text(&text)?;
+            }
             MixedAction::Replace { undo, text } => {
                 for _ in 0..undo {
                     self.chewing_editor.process_keyevent(
@@ -2105,12 +2208,10 @@ impl ChewingTextService {
             self.mixed.reset();
         }
         self.user_files = UserFiles::locate();
+        self.load_english_words();
+        self.eaten_english.forget();
         let cfg = &self.cfg.chewing_tsf;
         self.mixed.set_avoid_lone(cfg.exp_avoid_lone_bopomofo);
-        // Read every time: the file is small, and a sync tool may replace it with one whose
-        // timestamp is older.
-        self.mixed
-            .set_words(english_words::lookup_table(&Config::load_english_words()));
         self.kbtype = KeyboardLayoutCompat::try_from(cfg.keyboard_layout as u8)
             .unwrap_or(KeyboardLayoutCompat::Default);
         self.keymap = keymap_from_kbtype(self.kbtype);
@@ -2136,8 +2237,8 @@ impl ChewingTextService {
         self.chewing_editor = Self::build_editor_from_cfg(&self.cfg.chewing_tsf)?;
         self.chewing_editor
             .set_editor_options(|opt| opt.character_form = form);
-        self.mixed
-            .set_words(english_words::lookup_table(&Config::load_english_words()));
+        self.load_english_words();
+        self.eaten_english.forget();
         Ok(())
     }
 

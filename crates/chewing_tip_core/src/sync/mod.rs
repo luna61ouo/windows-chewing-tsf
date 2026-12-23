@@ -272,6 +272,7 @@ impl Syncer {
                 false => known.settings.clone(),
             },
             english: section(&known.english, &here.english, true),
+            learned: section(&known.learned, &here.learned, true),
             chinese: section(&known.chinese, &here.chinese, true),
             other: known.other.clone(),
         };
@@ -307,18 +308,14 @@ impl Syncer {
             let mut merged = merge_doc(&mine, &cloud);
             let refused = self
                 .files
-                .write(
-                    &here,
-                    state.include_settings.then_some(&merged.settings),
-                    &merged.english,
-                    &merged.chinese,
-                )
+                .write(&here, &merged, state.include_settings)
                 .map_err(disk)?;
             let changed = Changes::between(&mine, &merged);
             downloaded = Changes {
                 settings: downloaded.settings
                     + changed.settings.saturating_sub(refused.settings.len()),
                 english: downloaded.english + changed.english,
+                learned: downloaded.learned + changed.learned,
                 chinese: downloaded.chinese + changed.chinese.saturating_sub(refused.chinese.len()),
             };
             // Only now, with the files written: were it the other way round and writing
@@ -394,6 +391,7 @@ impl Syncer {
                 known: Doc {
                     settings: first(&cloud.settings, &here.settings),
                     english: first(&cloud.english, &here.english),
+                    learned: first(&cloud.learned, &here.learned),
                     chinese: first(&cloud.chinese, &here.chinese),
                     other: Default::default(),
                 },

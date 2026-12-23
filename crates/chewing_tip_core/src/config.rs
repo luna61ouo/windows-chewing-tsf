@@ -136,6 +136,9 @@ pub struct ChewingTsfConfig {
     /// 混打時打了不只一個鍵、卻只湊得出單一注音 → 當成尾巴打錯，往前找完整的字，
     /// 找不到就留英文
     pub exp_avoid_lone_bopomofo: bool,
+    /// 混打時英文被吃掉、刪掉重打，同一個字兩次就自動記進 english_learned.txt。
+    /// 關掉時那份清單留著，但不使用也不顯示
+    pub exp_learn_english_words: bool,
     pub keybind: Vec<KeybindValue>,
     pub auto_check_update_channel: String,
     #[serde(skip)]
@@ -221,6 +224,7 @@ impl Default for ChewingTsfConfig {
             enable_mixed_input: true,
             ms_style_symbols: true,
             exp_avoid_lone_bopomofo: false,
+            exp_learn_english_words: false,
             keybind: vec![
                 KeybindValue {
                     key: "Ctrl+F12".to_string(),
@@ -323,24 +327,43 @@ impl Config {
     }
     /// 使用者的英文字庫；還沒有檔案就是空的。
     pub fn load_english_words() -> String {
-        SearchPath::from_env()
-            .user_datadir()
-            .and_then(|dir| fs::read(dir.join(english_words::FILENAME)).ok())
-            .map(|bytes| english_words::decode(&bytes))
-            .unwrap_or_default()
+        Self::load_text(english_words::FILENAME).unwrap_or_default()
     }
     /// 整理過再存，回傳實際存下去的內容。
     pub fn save_english_words(text: &str) -> Result<String, ConfigError> {
-        expect_error("Failed to save the English word list", || {
+        let content = english_words::normalize(text);
+        Self::save_text(english_words::FILENAME, &content)?;
+        Ok(content)
+    }
+    /// 自動學到的英文字（exp_learn_english_words）。
+    pub fn save_learned_words(text: &str) -> Result<String, ConfigError> {
+        let content = english_words::normalize(text);
+        Self::save_text(english_words::LEARNED_FILENAME, &content)?;
+        Ok(content)
+    }
+    /// A text file in the user's folder; empty when it is not there. Whoever is going to save
+    /// it again must not go on after an error, or everything in it would be gone.
+    pub fn load_text(filename: &str) -> Result<String, ConfigError> {
+        expect_error("Failed to read a file of the user", || {
+            let sp = SearchPath::from_env();
+            let user_datadir = sp.user_datadir().ok_or("user datadir not found")?;
+            match fs::read(user_datadir.join(filename)) {
+                Ok(bytes) => Ok(english_words::decode(&bytes)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+                Err(e) => Err(e.into()),
+            }
+        })
+    }
+    pub fn save_text(filename: &str, content: &str) -> Result<(), ConfigError> {
+        expect_error("Failed to save a file of the user", || {
             let sp = SearchPath::from_env();
             let user_datadir = sp.user_datadir().ok_or("user datadir not found")?;
             fs::create_dir_all(&user_datadir)?;
-            let content = english_words::normalize(text);
-            let path = user_datadir.join(english_words::FILENAME);
+            let path = user_datadir.join(filename);
             let temp = NamedTempFile::new_in(user_datadir)?;
-            fs::write(&temp, &content)?;
+            fs::write(&temp, content)?;
             temp.persist(path)?;
-            Ok(content)
+            Ok(())
         })
     }
     pub fn has_config_file() -> Result<bool, ConfigError> {

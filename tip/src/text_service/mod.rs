@@ -33,6 +33,7 @@ mod edit_session;
 mod icons;
 mod key_event;
 mod lang_bar;
+mod learn;
 mod menu;
 mod mixed;
 mod resources;

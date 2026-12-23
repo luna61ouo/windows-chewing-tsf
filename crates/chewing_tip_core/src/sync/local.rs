@@ -13,7 +13,7 @@ use chewing::zhuyin::SyllableVec;
 use serde_json::Value;
 use tempfile::NamedTempFile;
 
-use super::merge::{Items, Values, values};
+use super::merge::{Doc, Values, values};
 use crate::english_words;
 
 const SETTINGS: &str = "tsf_config.toml";
@@ -35,6 +35,7 @@ pub struct Files {
 pub struct Here {
     pub settings: Option<Values>,
     pub english: Option<Values>,
+    pub learned: Option<Values>,
     pub chinese: Option<Values>,
 }
 
@@ -67,16 +68,21 @@ impl Files {
     pub fn read(&self) -> io::Result<Here> {
         Ok(Here {
             settings: self.read_settings()?,
-            english: self.read_text(english_words::FILENAME)?.map(|text| {
-                english_words::normalize(&text)
-                    .lines()
-                    .map(|w| (w.to_lowercase(), w.into()))
-                    .collect()
-            }),
+            english: self.read_english(english_words::FILENAME)?,
+            learned: self.read_english(english_words::LEARNED_FILENAME)?,
             chinese: self
                 .read_text(CHINESE)?
                 .map(|text| text.lines().filter_map(chinese_item).collect()),
         })
+    }
+
+    fn read_english(&self, name: &str) -> io::Result<Option<Values>> {
+        Ok(self.read_text(name)?.map(|text| {
+            english_words::normalize(&text)
+                .lines()
+                .map(|w| (w.to_lowercase(), w.into()))
+                .collect()
+        }))
     }
 
     fn read_text(&self, name: &str) -> io::Result<Option<String>> {
@@ -108,22 +114,25 @@ impl Files {
     }
 
     /// Makes the files match, touching only those that differ.
-    pub fn write(
-        &self,
-        here: &Here,
-        settings: Option<&Items>,
-        english: &Items,
-        chinese: &Items,
-    ) -> io::Result<Refused> {
+    pub fn write(&self, here: &Here, wanted: &Doc, with_settings: bool) -> io::Result<Refused> {
         let mut refused = Refused::default();
-        if let Some(settings) = settings {
-            self.write_settings(here, &values(settings), &mut refused)?;
+        if with_settings {
+            self.write_settings(here, &values(&wanted.settings), &mut refused)?;
         }
-        let english = values(english);
-        if here.english.as_ref().unwrap_or(&Values::new()) != &english {
-            self.write_english(&english)?;
+        for (name, here, wanted) in [
+            (english_words::FILENAME, &here.english, &wanted.english),
+            (
+                english_words::LEARNED_FILENAME,
+                &here.learned,
+                &wanted.learned,
+            ),
+        ] {
+            let wanted = values(wanted);
+            if here.as_ref().unwrap_or(&Values::new()) != &wanted {
+                self.write_english(name, &wanted)?;
+            }
         }
-        let chinese = values(chinese);
+        let chinese = values(&wanted.chinese);
         if here.chinese.as_ref().unwrap_or(&Values::new()) != &chinese {
             self.write_chinese(&chinese, &mut refused)?;
         }
@@ -174,8 +183,8 @@ impl Files {
     }
 
     /// Words already here keep their place; new ones go to the end.
-    fn write_english(&self, wanted: &Values) -> io::Result<()> {
-        let current = self.read_text(english_words::FILENAME)?.unwrap_or_default();
+    fn write_english(&self, name: &str, wanted: &Values) -> io::Result<()> {
+        let current = self.read_text(name)?.unwrap_or_default();
         let mut seen = HashSet::new();
         let mut out = String::new();
         let spelled = |key: &str| wanted.get(key).and_then(Value::as_str);
@@ -191,10 +200,7 @@ impl Files {
                 out.push_str(&format!("{word}\n"));
             }
         }
-        replace_file(
-            &self.dir.join(english_words::FILENAME),
-            &english_words::normalize(&out),
-        )
+        replace_file(&self.dir.join(name), &english_words::normalize(&out))
     }
 
     fn write_chinese(&self, wanted: &Values, refused: &mut Refused) -> io::Result<()> {
@@ -251,7 +257,7 @@ fn chinese_item(line: &str) -> Option<(String, Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sync::merge::{Item, stamp};
+    use crate::sync::merge::{Item, Items, stamp};
     use serde_json::json;
 
     fn files() -> (tempfile::TempDir, Files) {
@@ -271,14 +277,49 @@ mod tests {
     fn items(values: &Values) -> Items {
         stamp(&Items::new(), values, 1, true)
     }
+    fn doc(settings: Items, english: Items, chinese: Items) -> Doc {
+        Doc {
+            settings,
+            english,
+            chinese,
+            ..Doc::default()
+        }
+    }
+
+    #[test]
+    fn learned_words_have_their_own_file() {
+        let (_d, files) = files();
+        put(&files, english_words::FILENAME, "FORMOVA\n");
+        put(&files, english_words::LEARNED_FILENAME, "kicad\nxyzw\n");
+        let here = files.read().unwrap();
+        let mut wanted = doc(
+            Items::new(),
+            items(here.english.as_ref().unwrap()),
+            Items::new(),
+        );
+        wanted.learned = items(here.learned.as_ref().unwrap());
+        wanted.learned.get_mut("xyzw").unwrap().value = None;
+        wanted.learned.insert(
+            "strinova".into(),
+            Item {
+                at: 2,
+                value: Some("Strinova".into()),
+            },
+        );
+        files.write(&here, &wanted, false).unwrap();
+        assert_eq!(get(&files, english_words::FILENAME), "FORMOVA\n");
+        assert_eq!(
+            get(&files, english_words::LEARNED_FILENAME),
+            "kicad\nStrinova\n"
+        );
+    }
 
     #[test]
     fn missing_files_say_nothing_and_nothing_is_created_for_nothing() {
         let (_d, files) = files();
         let here = files.read().unwrap();
         assert!(here.settings.is_none() && here.english.is_none() && here.chinese.is_none());
-        let none = Items::new();
-        files.write(&here, Some(&none), &none, &none).unwrap();
+        files.write(&here, &Doc::default(), true).unwrap();
         assert_eq!(fs::read_dir(&files.dir).unwrap().count(), 0);
     }
 
@@ -311,7 +352,7 @@ mod tests {
             items(here.chinese.as_ref().unwrap()),
         );
         assert_eq!(
-            files.write(&here, Some(&s), &e, &c).unwrap(),
+            files.write(&here, &doc(s, e, c), true).unwrap(),
             Refused::default()
         );
         let after: Vec<_> = [SETTINGS, english_words::FILENAME, CHINESE]
@@ -369,7 +410,7 @@ mod tests {
                 value: Some(json!(0)),
             },
         );
-        let refused = files.write(&here, None, &e, &c).unwrap();
+        let refused = files.write(&here, &doc(Items::new(), e, c), false).unwrap();
         assert_eq!(refused.chinese, ["壞掉,abc", "換\n行,ㄌㄨˋ"]);
         assert_eq!(
             get(&files, english_words::FILENAME),
@@ -409,8 +450,13 @@ mod tests {
             )
         })
         .collect();
-        let none = Items::new();
-        let refused = files.write(&here, Some(&wanted), &none, &none).unwrap();
+        let refused = files
+            .write(
+                &here,
+                &doc(wanted.clone(), Items::new(), Items::new()),
+                true,
+            )
+            .unwrap();
         assert_eq!(refused.settings, ["cand_per_page", "nothing"]);
         let table: toml::Table = get(&files, SETTINGS).parse().unwrap();
         assert_eq!(table["cand_per_page"].as_integer(), Some(9));

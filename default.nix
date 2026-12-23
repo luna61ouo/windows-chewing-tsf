@@ -45,13 +45,13 @@ let
   prefsSrc = builtins.fetchGit {
     url = "https://github.com/luna61ouo/windows-chewing-preferences";
     ref = "luna-main";
-    rev = "6d36b033e786c062e3dfe6160ea25678bfdf8a97";
+    rev = "81efe2be99d0407abae89b08fc10b09c018938a6";
   };
   # The fork with the English word list and one-line adding.
   editorSrc = builtins.fetchGit {
     url = "https://github.com/luna61ouo/windows-chewing-editor";
     ref = "luna-main";
-    rev = "c171ffc846eb228d1a47447c03a129aded6f9537";
+    rev = "682fa0c88e3091657af2046b7deca03701fe8609";
   };
   # libchewing looks for the system dictionary under the 新酷音 folder unless told
   # otherwise at build time; ours lives under LunaIME.
