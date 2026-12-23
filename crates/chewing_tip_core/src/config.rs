@@ -41,7 +41,10 @@ use windows::{
 };
 use windows_registry::{CURRENT_USER, Key};
 
-use crate::update::{config::CheckUpdateConfig, version};
+use crate::{
+    english_words,
+    update::{config::CheckUpdateConfig, version},
+};
 
 // Writing to registry in a MSIX app container will cause a private
 // copy of the HKCU hive to be created. That leads to stale config
@@ -66,6 +69,8 @@ pub struct Config {
     pub update_config: CheckUpdateConfig,
     pub symbols_dat: String,
     pub swkb_dat: String,
+    /// 使用者的英文字庫全文（給設定視窗用；存在自己的檔案，不在 tsf_config.toml）
+    pub english_words: String,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -306,6 +311,28 @@ impl Config {
             Ok(())
         })
     }
+    /// 使用者的英文字庫；還沒有檔案就是空的。
+    pub fn load_english_words() -> String {
+        SearchPath::from_env()
+            .user_datadir()
+            .and_then(|dir| fs::read(dir.join(english_words::FILENAME)).ok())
+            .map(|bytes| english_words::decode(&bytes))
+            .unwrap_or_default()
+    }
+    /// 整理過再存，回傳實際存下去的內容。
+    pub fn save_english_words(text: &str) -> Result<String, ConfigError> {
+        expect_error("Failed to save the English word list", || {
+            let sp = SearchPath::from_env();
+            let user_datadir = sp.user_datadir().ok_or("user datadir not found")?;
+            fs::create_dir_all(&user_datadir)?;
+            let content = english_words::normalize(text);
+            let path = user_datadir.join(english_words::FILENAME);
+            let temp = NamedTempFile::new_in(user_datadir)?;
+            fs::write(&temp, &content)?;
+            temp.persist(path)?;
+            Ok(content)
+        })
+    }
     pub fn has_config_file() -> Result<bool, ConfigError> {
         expect_error("Failed to stat config from file", || {
             let sp = SearchPath::from_env();
@@ -500,6 +527,7 @@ impl Config {
                 update_config: CheckUpdateConfig::default(),
                 symbols_dat: String::new(),
                 swkb_dat: String::new(),
+                english_words: String::new(),
             })
         })
     }

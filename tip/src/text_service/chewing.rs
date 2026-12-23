@@ -24,6 +24,7 @@ use chewing::input::{KeyState, KeyboardEvent, keycode, keysym};
 use chewing::zhuyin::Syllable;
 use chewing::input::keymap::{QWERTY_MAP, map_ascii};
 use chewing_tip_core::config::{ChewingTsfConfig, Config, in_msix};
+use chewing_tip_core::english_words;
 
 use super::mixed::{MixedAction, MixedComposer};
 use chewing_tip_core::shell::{migrate_user_dir, open_url, should_migrate_user_dir};
@@ -192,6 +193,8 @@ pub(super) struct ChewingTextService {
     pending_edit: Weak<RefCell<Option<CompositionString>>>,
     /// 中英混打的英文緩衝區（enable_mixed_input）
     mixed: MixedComposer,
+    /// 上次混打轉完中文時的組字區（游標、內容）；不一樣了就表示那些字被動過
+    mixed_mark: (usize, String),
     /// 按了 ` 正在等下一個鍵（ms_style_symbols）
     grave_pending: bool,
     /// Next " gives the closing “”” (otherwise the opening “““).
@@ -344,6 +347,7 @@ impl ChewingTextService {
             pending_edit: Weak::new(),
             pending_lang_mode_change: Cell::new(false),
             mixed: Default::default(),
+            mixed_mark: Default::default(),
             grave_pending: false,
             dquote_open: false,
             squote_open: false,
@@ -1289,6 +1293,7 @@ impl ChewingTextService {
 
     /// Show (or hide) the bopomofo hint box under the caret while typing mixed English.
     fn refresh_mixed_hint(&mut self, context: &ITfContext) {
+        self.drop_stale_converted();
         let hint = self.mixed.preview();
         let Some(hint) = hint else {
             if let Some(n) = self.mixed_hint.take() {
@@ -1822,6 +1827,7 @@ impl ChewingTextService {
         if !self.mixed_active(evt) {
             return Ok(None);
         }
+        self.drop_stale_converted();
         let shift = evt.is_state_on(KeyState::Shift);
         let action = if evt.ksym == SYM_SPACE {
             if shift {
@@ -1879,6 +1885,16 @@ impl ChewingTextService {
         self.apply_mixed_action(context, action)
     }
 
+    /// The characters mixed input just made can be turned back into an English word from the
+    /// user's list, but only while nothing else (caret, candidates, commit) touched them.
+    fn drop_stale_converted(&mut self) {
+        if self.mixed.has_converted()
+            && self.mixed_mark != (self.chewing_editor.cursor(), self.chewing_editor.display())
+        {
+            self.mixed.forget_converted();
+        }
+    }
+
     /// Move the pending English into libchewing's own buffer at its cursor, as plain
     /// characters, so it stays where it was typed and goes out in order with the
     /// Chinese around it.
@@ -1916,6 +1932,30 @@ impl ChewingTextService {
         committed
     }
 
+    /// Put English out at the caret; returns what has to be committed to the application.
+    fn commit_mixed_text(&mut self, text: &str) -> Result<String> {
+        let buffer_end = self
+            .chewing_editor
+            .intervals()
+            .map(|it| it.end)
+            .max()
+            .unwrap_or(0);
+        if !self.chewing_editor.is_empty() && self.chewing_editor.cursor() < buffer_end {
+            // Caret moved back into the Chinese: insert there and keep composing,
+            // instead of committing it all with the text tacked on at the end.
+            return Ok(self.push_into_chewing(text));
+        }
+        // already-converted Chinese goes out first, then the English
+        let mut commit = String::new();
+        if !self.chewing_editor.is_empty() {
+            self.chewing_editor.commit()?;
+            commit.push_str(self.chewing_editor.display_commit());
+            self.chewing_editor.ack();
+        }
+        commit.push_str(text);
+        Ok(commit)
+    }
+
     fn apply_mixed_action(
         &mut self,
         context: &ITfContext,
@@ -1926,35 +1966,32 @@ impl ChewingTextService {
             MixedAction::PassThrough => return Ok(None),
             MixedAction::Pending => {}
             MixedAction::Convert(syllable) => {
+                if !syllable.kept.is_empty() {
+                    commit = self.push_into_chewing(&syllable.kept);
+                }
+                let len = self.chewing_editor.len();
                 for key in syllable.keys.chars() {
                     let evt = map_ascii(&QWERTY_MAP, key as u8);
                     self.chewing_editor.process_keyevent(evt);
                 }
                 if self.chewing_editor.last_key_behavior() == EditorKeyBehavior::Commit {
-                    commit = self.chewing_editor.display_commit().to_owned();
+                    commit.push_str(self.chewing_editor.display_commit());
                     self.chewing_editor.ack();
                 }
-            }
-            MixedAction::CommitText(text) => {
-                let buffer_end = self
-                    .chewing_editor
-                    .intervals()
-                    .map(|it| it.end)
-                    .max()
-                    .unwrap_or(0);
-                if !self.chewing_editor.is_empty() && self.chewing_editor.cursor() < buffer_end {
-                    // Caret moved back into the Chinese: insert there and keep composing,
-                    // instead of committing it all with the text tacked on at the end.
-                    commit = self.push_into_chewing(&text);
-                } else {
-                    // already-converted Chinese goes out first, then the English
-                    if !self.chewing_editor.is_empty() {
-                        self.chewing_editor.commit()?;
-                        commit = self.chewing_editor.display_commit().to_owned();
-                        self.chewing_editor.ack();
-                    }
-                    commit.push_str(&text);
+                if self.chewing_editor.len() != len + 1 {
+                    // not the plain "one more character" case: nothing safe to take back
+                    self.mixed.forget_converted();
                 }
+                self.mixed_mark = (self.chewing_editor.cursor(), self.chewing_editor.display());
+            }
+            MixedAction::CommitText(text) => commit = self.commit_mixed_text(&text)?,
+            MixedAction::Replace { undo, text } => {
+                for _ in 0..undo {
+                    self.chewing_editor.process_keyevent(
+                        KeyboardEvent::builder().ksym(keysym::SYM_BACKSPACE).build(),
+                    );
+                }
+                commit = self.commit_mixed_text(&text)?;
             }
         }
         if let Err(error) = self.update_candidates(context) {
@@ -2045,6 +2082,10 @@ impl ChewingTextService {
         }
         let cfg = &self.cfg.chewing_tsf;
         self.mixed.set_avoid_lone(cfg.exp_avoid_lone_bopomofo);
+        // Read every time: the file is small, and a sync tool may replace it with one whose
+        // timestamp is older.
+        self.mixed
+            .set_words(english_words::lookup_table(&Config::load_english_words()));
         self.kbtype = KeyboardLayoutCompat::try_from(cfg.keyboard_layout as u8)
             .unwrap_or(KeyboardLayoutCompat::Default);
         self.keymap = keymap_from_kbtype(self.kbtype);

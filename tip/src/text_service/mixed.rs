@@ -12,9 +12,12 @@
 //! 實驗性（exp_avoid_lone_bopomofo，預設關）：打了不只一個鍵、卻只湊得出單一注音時，
 //! 當成尾巴打錯，見 [`MixedComposer::resolve`]。
 //!
+//! 使用者的英文字庫（english_words.txt）：裡面的字按空白一定留英文；後面直接接中文時
+//! 也不會被當雜訊丟掉，見 [`MixedComposer::convert`] 和 [`MixedComposer::space_word`]。
+//!
 //! 與 Android 版（guileless-bopomofo-vr 的 `MixedComposer.kt`）行為一致。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -85,6 +88,8 @@ pub(crate) struct MixedSyllable {
     pub(crate) dropped: String,
     /// 被當成打錯、跳過的尾巴原文（只有 exp_avoid_lone_bopomofo 會用到）
     pub(crate) stray: String,
+    /// 前面是字庫裡的英文字，要留下來、排在這個字前面
+    pub(crate) kept: String,
 }
 
 impl MixedSyllable {
@@ -105,6 +110,9 @@ pub(crate) enum MixedAction {
     Convert(MixedSyllable),
     /// 直接送出這段英文
     CommitText(String),
+    /// 剛才的 undo 個中文字其實是字庫裡的英文字（mp4 的 4 會先變成「運」）：
+    /// 刪掉那幾個字，改送出 text
+    Replace { undo: usize, text: String },
     /// 緩衝區是空的，交還原本的流程
     PassThrough,
 }
@@ -114,6 +122,10 @@ pub(crate) struct MixedComposer {
     raw: String,
     /// 實驗性：exp_avoid_lone_bopomofo
     avoid_lone: bool,
+    /// 使用者的英文字庫：小寫 → 存的寫法
+    words: HashMap<String, String>,
+    /// 從上一個分隔到現在，已經用聲調鍵轉成中文的每一段原文（一段一個字）
+    converted: Vec<String>,
 }
 
 impl MixedComposer {
@@ -125,15 +137,71 @@ impl MixedComposer {
         self.avoid_lone = on;
     }
 
+    pub(crate) fn set_words(&mut self, words: HashMap<String, String>) {
+        self.words = words;
+    }
+
+    pub(crate) fn has_converted(&self) -> bool {
+        !self.converted.is_empty()
+    }
+
+    /// 已轉的字被動過（移游標、選字、刪字、送出）之後，就不能再換回英文了。
+    pub(crate) fn forget_converted(&mut self) {
+        self.converted.clear();
+    }
+
+    /// 字庫裡有這個字就回傳要輸出的寫法：全小寫打的照字庫的大小寫，自己打了大寫就照打的。
+    fn library_word(&self, typed: &str) -> Option<String> {
+        let word = self.words.get(&typed.to_ascii_lowercase())?;
+        Some(if typed.chars().any(|c| c.is_ascii_uppercase()) {
+            typed.to_string()
+        } else {
+            word.clone()
+        })
+    }
+
+    /// 這時按空白，會不會是字庫裡的字：（要收回幾個已轉的中文字, 那個字）。
+    /// 有 3 4 6 7 的字（LM3886）打到一半已經被轉成中文，所以要把那幾段原文接回來比，長的優先。
+    fn space_word(&self) -> Option<(usize, String)> {
+        if self.words.is_empty() {
+            return None;
+        }
+        let n = self.converted.len();
+        (0..=n).find_map(|from| {
+            let typed = self.converted[from..].concat() + &self.raw;
+            Some((n - from, self.library_word(&typed)?))
+        })
+    }
+
+    /// [`Self::resolve`] 加上字庫：前面有要被丟掉的東西，而且開頭剛好是字庫裡的字、
+    /// 後面接得出中文，那個英文字就留下來（formovacl3 → FORMOVA好）。
+    fn convert(&self, raw: &str, tone_key: char, mark: &str) -> Option<MixedSyllable> {
+        let plain = self.resolve(raw, tone_key, mark);
+        if self.words.is_empty()
+            || plain.as_ref().is_some_and(|s| s.dropped.is_empty() && s.stray.is_empty())
+        {
+            return plain;
+        }
+        (1..raw.len())
+            .rev()
+            .find_map(|n| {
+                let (head, rest) = raw.split_at_checked(n)?;
+                let word = self.library_word(head)?;
+                let syllable = self.convert(rest, tone_key, mark)?;
+                Some(MixedSyllable { kept: word + &syllable.kept, ..syllable })
+            })
+            .or(plain)
+    }
+
     /// 這時按下聲調鍵（或空白，mark 為空字串）會變成什麼字。
     ///
     /// avoid_lone 開著、而且緩衝區不只一個鍵時，單一注音多半是尾巴打錯（hjii 的第二個 i）：
     /// - 空白：跳過尾巴 1～2 個鍵，找兩個注音以上的字；找不到就不轉，留給英文（ok、pdf）。
     /// - 聲調鍵：尾巴兩個鍵是同一類（撞在一起）才往前找；找不到仍出單一注音，
     ///   不然前面多碰一個鍵，「是」「十」「以」就打不出來。
-    fn resolve(&self, tone_key: char, mark: &str) -> Option<MixedSyllable> {
-        let found = backtrack(&self.raw, tone_key, mark);
-        let chars: Vec<char> = self.raw.chars().collect();
+    fn resolve(&self, raw: &str, tone_key: char, mark: &str) -> Option<MixedSyllable> {
+        let found = backtrack(raw, tone_key, mark);
+        let chars: Vec<char> = raw.chars().collect();
         if !self.avoid_lone || chars.len() <= 1 || found.as_ref().is_some_and(|s| !s.is_lone()) {
             return found;
         }
@@ -160,11 +228,15 @@ impl MixedComposer {
 
     /// 打字時給使用者看的注音提示：接下來按空白或任一聲調鍵會成的字裡，優先兩個注音以上、
     /// 不用跳過尾巴、最長的那個，照標準順序排好（不含聲調）。湊不出來就回傳 None。
+    /// 按空白會是字庫裡的字時，直接顯示那個字。
     pub(crate) fn preview(&self) -> Option<String> {
+        if let Some((_, word)) = self.space_word() {
+            return Some(word);
+        }
         [(' ', ""), ('6', "ˊ"), ('3', "ˇ"), ('4', "ˋ"), ('7', "˙")]
             .into_iter()
             .filter_map(|(key, mark)| {
-                let syllable = self.resolve(key, mark)?;
+                let syllable = self.convert(&self.raw, key, mark)?;
                 let symbols = syllable.symbols.trim_end_matches(mark).to_string();
                 let rank = (
                     syllable.is_lone(),
@@ -184,6 +256,7 @@ impl MixedComposer {
 
     pub(crate) fn reset(&mut self) {
         self.raw.clear();
+        self.converted.clear();
     }
 
     /// 大千鍵，或緩衝區非空時的任何可列印字元，都由混打接手。
@@ -195,8 +268,13 @@ impl MixedComposer {
 
     pub(crate) fn on_char(&mut self, c: char) -> MixedAction {
         if let Some(mark) = tone_mark(c) {
-            if let Some(syllable) = self.resolve(c, mark) {
-                self.raw.clear();
+            if let Some(syllable) = self.convert(&self.raw, c, mark) {
+                let typed = std::mem::take(&mut self.raw);
+                if syllable.kept.is_empty() {
+                    self.converted.push(format!("{typed}{c}"));
+                } else {
+                    self.converted.clear();
+                }
                 return MixedAction::Convert(syllable);
             }
         }
@@ -205,6 +283,18 @@ impl MixedComposer {
     }
 
     pub(crate) fn on_space(&mut self) -> MixedAction {
+        // The user's own words win over everything, bopomofo included.
+        let word = self.space_word();
+        self.converted.clear();
+        if let Some((undo, word)) = word {
+            self.raw.clear();
+            let text = word + " ";
+            return if undo == 0 {
+                MixedAction::CommitText(text)
+            } else {
+                MixedAction::Replace { undo, text }
+            };
+        }
         if self.raw.is_empty() {
             return MixedAction::PassThrough;
         }
@@ -218,7 +308,7 @@ impl MixedComposer {
         {
             return MixedAction::CommitText(format!("{} ", std::mem::take(&mut self.raw)));
         }
-        match self.resolve(' ', "") {
+        match self.convert(&self.raw, ' ', "") {
             Some(syllable) => {
                 self.raw.clear();
                 MixedAction::Convert(syllable)
@@ -228,6 +318,7 @@ impl MixedComposer {
     }
 
     pub(crate) fn on_enter(&mut self) -> MixedAction {
+        self.converted.clear();
         if self.raw.is_empty() {
             return MixedAction::PassThrough;
         }
@@ -236,6 +327,7 @@ impl MixedComposer {
 
     pub(crate) fn on_backspace(&mut self) -> MixedAction {
         if self.raw.pop().is_none() {
+            self.converted.clear();
             return MixedAction::PassThrough;
         }
         MixedAction::Pending
@@ -310,7 +402,7 @@ fn build(keys: &[char], tone_key: &str, mark: &str, dropped: String) -> Option<M
     }
     let mut key_seq: String = ordered.iter().collect();
     key_seq.push_str(tone_key);
-    Some(MixedSyllable { symbols, keys: key_seq, dropped, stray: String::new() })
+    Some(MixedSyllable { symbols, keys: key_seq, dropped, stray: String::new(), kept: String::new() })
 }
 
 #[cfg(test)]
@@ -345,7 +437,88 @@ mod tests {
             keys: keys.into(),
             dropped: dropped.into(),
             stray: String::new(),
+            kept: String::new(),
         }
+    }
+
+    fn with_words(words: &str) -> MixedComposer {
+        let mut c = MixedComposer::default();
+        c.set_words(words.split(' ').map(|w| (w.to_lowercase(), w.to_string())).collect());
+        c
+    }
+
+    #[test]
+    fn library_word_survives_space() {
+        for (words, input, want) in [
+            ("FORMOVA", "formova ", "en:FORMOVA "),
+            ("formova", "Formova ", "en:Formova "),
+            ("ok", "ok ", "en:ok "),
+            ("wi-fi", "wi-fi ", "en:wi-fi "),
+            // beats bopomofo on purpose: up is ㄧㄣ, but the user asked for it
+            ("up", "up ", "en:up "),
+            ("MY241", "my241 ", "en:MY241 "),
+            // Enter stays the literal way out
+            ("FORMOVA", "formova\n", "en:formova"),
+            // other keys are not affected
+            ("FORMOVA", "cl3", "ㄏㄠˇ"),
+            ("FORMOVA", "hellocl3", "ㄏㄠˇ"),
+        ] {
+            assert_eq!(last(input, with_words(words)), want, "{input:?}");
+        }
+        assert_eq!(last("formova ", MixedComposer::default()), "ㄇ");
+    }
+
+    #[test]
+    fn library_word_is_kept_before_chinese() {
+        let convert = |words: &str, input: &str| {
+            match type_keys(input, &mut with_words(words)).pop() {
+                Some(MixedAction::Convert(s)) => (s.kept, s.symbols, s.dropped),
+                other => panic!("{input}: {other:?}"),
+            }
+        };
+        let got = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+        assert_eq!(convert("FORMOVA", "formovacl3"), got("FORMOVA", "ㄏㄠˇ", ""));
+        assert_eq!(convert("FORMOVA", "formovacl "), got("FORMOVA", "ㄏㄠ", ""));
+        assert_eq!(convert("FORMOVA", "formovaddcl3"), got("FORMOVA", "ㄏㄠˇ", "dd"));
+        // the word wins over ㄑㄧˇ, which would eat its last letter
+        assert_eq!(convert("pdf", "pdfu3"), got("pdf", "ㄧˇ", ""));
+        assert_eq!(convert("Luna Pi", "lunapicl3"), got("LunaPi", "ㄏㄠˇ", ""));
+        // a complete syllable is never split, even if it starts with a word
+        assert_eq!(convert("ru", "ru84"), got("", "ㄐㄧㄚˋ", ""));
+        assert_eq!(convert("ru", "xru84"), got("", "ㄐㄧㄚˋ", "x"));
+    }
+
+    #[test]
+    fn library_word_with_tone_digits_is_taken_back_on_space() {
+        let replace = |undo, text: &str| Some(MixedAction::Replace { undo, text: text.into() });
+        let run = |words: &str, input: &str| type_keys(input, &mut with_words(words)).pop();
+        assert_eq!(run("mp4", "mp4 "), replace(1, "mp4 "));
+        assert_eq!(run("LM3886", "lm3886 "), replace(2, "LM3886 "));
+        // only the word itself is taken back, not the Chinese before it
+        assert_eq!(run("LM3886", "su3cl3lm3886 "), replace(2, "LM3886 "));
+        // without the space it is ordinary Chinese
+        assert_eq!(last("mp4", with_words("mp4")), "ㄩㄣˋ");
+        assert_eq!(run("mp4", "mp4\n"), Some(MixedAction::PassThrough));
+        assert_eq!(run("mp4", "mp4cl3"), run("", "cl3"));
+        // once something else touched the characters there is no way back
+        let mut c = with_words("mp4");
+        type_keys("mp4", &mut c);
+        assert_eq!(c.preview().as_deref(), Some("mp4"));
+        c.forget_converted();
+        assert_eq!((c.preview(), c.on_space()), (None, MixedAction::PassThrough));
+        let mut c = with_words("mp4");
+        type_keys("mp4", &mut c);
+        assert_eq!(c.on_backspace(), MixedAction::PassThrough);
+        assert_eq!(c.on_space(), MixedAction::PassThrough);
+    }
+
+    #[test]
+    fn library_word_in_preview() {
+        let mut c = with_words("FORMOVA");
+        type_keys("formova", &mut c);
+        assert_eq!(c.preview().as_deref(), Some("FORMOVA"));
+        type_keys("cl", &mut c);
+        assert_eq!(c.preview().as_deref(), Some("ㄏㄠ"));
     }
 
     fn avoid_lone() -> MixedComposer {
@@ -359,6 +532,7 @@ mod tests {
         match type_keys(input, &mut c).pop().unwrap() {
             MixedAction::Convert(s) => s.symbols,
             MixedAction::CommitText(t) => format!("en:{t}"),
+            MixedAction::Replace { undo, text } => format!("replace {undo}:{text}"),
             MixedAction::Pending => format!("pending:{}", c.pending()),
             MixedAction::PassThrough => "pass".into(),
         }
@@ -457,7 +631,7 @@ mod tests {
             for &b in &keys {
                 for &d in &keys {
                     let raw: String = [a, b, d].iter().collect();
-                    let c = MixedComposer { raw: raw.clone(), avoid_lone: false };
+                    let c = MixedComposer { raw: raw.clone(), ..Default::default() };
                     assert_eq!(c.preview(), old(&raw), "{raw}");
                 }
             }
