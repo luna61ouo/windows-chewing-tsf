@@ -1,5 +1,7 @@
 pub mod config;
 pub mod english_words;
+#[cfg(not(target_arch = "x86"))]
+mod http;
 pub mod ipc;
 pub mod sandbox;
 pub mod shell;

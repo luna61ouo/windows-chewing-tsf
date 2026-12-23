@@ -152,8 +152,18 @@ pub fn run_in_background(on: bool) -> Result<(), String> {
         .flat_map(u16::to_le_bytes)
         .collect();
     std::fs::write(&file, task).map_err(|e| e.to_string())?;
-    let path = file.path().display().to_string();
+    // Closed first: schtasks does not read a file that someone could still write to.
+    let file = file.into_temp_path();
+    let path = file.display().to_string();
     schtasks(&["/create", "/f", "/tn", NAME, "/xml", &path])
+}
+
+/// Puts back what is missing, e.g. when setting it up failed or something cleaned it away.
+pub fn keep_running_in_background() -> Result<(), String> {
+    match schtasks(&["/query", "/tn", NAME]) {
+        Ok(()) => Ok(()),
+        Err(_) => run_in_background(true),
+    }
 }
 
 fn schtasks(args: &[&str]) -> Result<(), String> {

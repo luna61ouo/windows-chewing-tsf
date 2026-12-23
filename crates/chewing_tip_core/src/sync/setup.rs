@@ -80,6 +80,14 @@ impl Setup {
         }
     }
 
+    /// It is not in the list on GitHub, so it has not been made after all. We cannot tell:
+    /// to us, a repository we may not use and one that is not there look the same.
+    pub fn not_created(&mut self) {
+        if self.step == Step::Allow {
+            self.step = Step::Create;
+        }
+    }
+
     pub fn check(&mut self, sync: &Syncer) -> Result<Step, Error> {
         if matches!(self.step, Step::Choose { .. } | Step::Done) || Instant::now() < self.ask_again
         {

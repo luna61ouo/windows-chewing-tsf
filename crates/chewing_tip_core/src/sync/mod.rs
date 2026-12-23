@@ -30,7 +30,9 @@ use self::merge::{Changes, Doc, Items, Saved, Values, first_known, merge_doc, st
 
 pub use self::github::{Error, LOGIN_PAGE};
 #[cfg(windows)]
-pub use self::windows::{RUN_LATER, RUN_NOW, run_in_background, saved_something};
+pub use self::windows::{
+    RUN_LATER, RUN_NOW, keep_running_in_background, run_in_background, saved_something,
+};
 
 /// Where the sign-in is kept; not in a file next to the words.
 pub trait Secret: Send + Sync {

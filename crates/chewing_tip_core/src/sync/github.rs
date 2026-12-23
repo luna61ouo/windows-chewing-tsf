@@ -134,12 +134,11 @@ impl Answer {
 impl Default for Github {
     fn default() -> Self {
         Github {
-            agent: Agent::config_builder()
-                .http_status_as_error(false)
-                .timeout_global(Some(Duration::from_secs(30)))
-                .user_agent("luna-ime-sync")
-                .build()
-                .into(),
+            agent: crate::http::agent(|config| {
+                config
+                    .http_status_as_error(false)
+                    .user_agent("luna-ime-sync")
+            }),
         }
     }
 }

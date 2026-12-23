@@ -29,7 +29,13 @@ pub(crate) fn fetch_releases() -> Result<Vec<Release>, FetchReleasesError> {
 
     #[cfg(not(target_arch = "x86"))]
     expect_error("Failed to download release metadata", || {
-        let releases_xml = ureq::get(RELEASES).call()?.body_mut().read_to_string()?;
+        // The program being typed in waits for this.
+        let wait = Some(std::time::Duration::from_secs(10));
+        let releases_xml = crate::http::agent(|config| config.timeout_global(wait))
+            .get(RELEASES)
+            .call()?
+            .body_mut()
+            .read_to_string()?;
         let doc = Document::parse(&releases_xml)?;
         let mut ret = vec![];
         for rel in doc.root_element().children() {
