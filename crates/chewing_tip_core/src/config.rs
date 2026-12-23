@@ -299,6 +299,16 @@ impl Config {
             })
         })
     }
+    /// Whether the file was last saved by a version that has the nested Shift switches.
+    pub fn is_current_format() -> Result<bool, ConfigError> {
+        expect_error("Failed to read config from file", || {
+            let sp = SearchPath::from_env();
+            let user_datadir = sp.user_datadir().ok_or("user datadir not found")?;
+            let content = fs::read_to_string(user_datadir.join(Self::FILENAME))?;
+            let table: toml::Table = toml::from_str(&content)?;
+            Ok(table.get("shift_switch_nested").and_then(|v| v.as_bool()) == Some(true))
+        })
+    }
     pub fn save_file(&self) -> Result<(), ConfigError> {
         expect_error("Failed to save config to file", || {
             let sp = SearchPath::from_env();

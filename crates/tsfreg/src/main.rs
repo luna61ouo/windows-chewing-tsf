@@ -4,6 +4,7 @@
 use std::{
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 use clap::Parser;
@@ -222,6 +223,20 @@ fn disable() {
     // unsafe {
     //     InstallLayoutOrTip(CHEWING_TIP_DESC.as_ptr(), ILOT_UNINSTALL);
     // }
+
+    // Put there by chewing_tip_core::sync when the user turned syncing on.
+    const BACKGROUND_SYNC: &str = "LunaImeSync";
+    if let Ok(key) = CURRENT_USER
+        .options()
+        .read()
+        .write()
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Run")
+        && key.remove_value(BACKGROUND_SYNC).is_ok()
+    {
+        let _ = Command::new("schtasks.exe")
+            .args(["/delete", "/f", "/tn", BACKGROUND_SYNC])
+            .status();
+    }
 }
 
 /// TSF registration helper for the Chewing IME
