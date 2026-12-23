@@ -9,6 +9,9 @@
 //! 3. 空白：整段剛好是一個合法字（可亂序、不刪鍵）才轉一聲，否則當分隔、連同空白送出英文。
 //! 4. Enter：把緩衝區照原樣送出英文。
 //!
+//! 實驗性（exp_avoid_lone_bopomofo，預設關）：打了不只一個鍵、卻只湊得出單一注音時，
+//! 當成尾巴打錯，見 [`MixedComposer::resolve`]。
+//!
 //! 與 Android 版（guileless-bopomofo-vr 的 `MixedComposer.kt`）行為一致。
 
 use std::collections::HashSet;
@@ -80,7 +83,19 @@ pub(crate) struct MixedSyllable {
     pub(crate) keys: String,
     /// 被當雜訊丟掉的前段原文
     pub(crate) dropped: String,
+    /// 被當成打錯、跳過的尾巴原文（只有 exp_avoid_lone_bopomofo 會用到）
+    pub(crate) stray: String,
 }
+
+impl MixedSyllable {
+    /// 只有一個注音符號（喔、是、ㄎ）
+    fn is_lone(&self) -> bool {
+        self.symbols.chars().filter(|c| !"ˊˇˋ˙".contains(*c)).count() == 1
+    }
+}
+
+/// 尾巴最多當成打錯跳過幾個鍵。
+const MAX_STRAY: usize = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MixedAction {
@@ -97,6 +112,8 @@ pub(crate) enum MixedAction {
 #[derive(Default, Debug)]
 pub(crate) struct MixedComposer {
     raw: String,
+    /// 實驗性：exp_avoid_lone_bopomofo
+    avoid_lone: bool,
 }
 
 impl MixedComposer {
@@ -104,26 +121,61 @@ impl MixedComposer {
         &self.raw
     }
 
-    /// 打字時給使用者看的注音提示：從尾巴往前取最長、能成為合法字（任何聲調）的那段，
-    /// 照標準順序排好的注音。湊不出來就回傳 None。
-    pub(crate) fn preview(&self) -> Option<String> {
+    pub(crate) fn set_avoid_lone(&mut self, on: bool) {
+        self.avoid_lone = on;
+    }
+
+    /// 這時按下聲調鍵（或空白，mark 為空字串）會變成什麼字。
+    ///
+    /// avoid_lone 開著、而且緩衝區不只一個鍵時，單一注音多半是尾巴打錯（hjii 的第二個 i）：
+    /// - 空白：跳過尾巴 1～2 個鍵，找兩個注音以上的字；找不到就不轉，留給英文（ok、pdf）。
+    /// - 聲調鍵：尾巴兩個鍵是同一類（撞在一起）才往前找；找不到仍出單一注音，
+    ///   不然前面多碰一個鍵，「是」「十」「以」就打不出來。
+    fn resolve(&self, tone_key: char, mark: &str) -> Option<MixedSyllable> {
+        let found = backtrack(&self.raw, tone_key, mark);
         let chars: Vec<char> = self.raw.chars().collect();
-        let mut used = HashSet::new();
-        let mut max_len = 0;
-        for &c in chars.iter().rev() {
-            let Some(symbol) = key_to_symbol(c) else { break };
-            if !used.insert(slot_of(symbol)) {
-                break;
-            }
-            max_len += 1;
+        if !self.avoid_lone || chars.len() <= 1 || found.as_ref().is_some_and(|s| !s.is_lone()) {
+            return found;
         }
-        (1..=max_len).rev().find_map(|len| {
-            let tail = &chars[chars.len() - len..];
-            ["", "ˊ", "ˇ", "ˋ", "˙"].iter().find_map(|mark| {
-                build(tail, "", mark, String::new())
-                    .map(|syl| syl.symbols.trim_end_matches(*mark).to_string())
+        let is_space = mark.is_empty();
+        // An uppercase letter means English (iPhone); do not guess a syllable out of it.
+        let may_skip = !chars.iter().any(char::is_ascii_uppercase)
+            && (is_space || same_slot(chars[chars.len() - 2], chars[chars.len() - 1]));
+        if may_skip {
+            for skip in 1..=MAX_STRAY.min(chars.len() - 1) {
+                let (rest, stray) = chars.split_at(chars.len() - skip);
+                if key_to_symbol(stray[0]).is_none() {
+                    break;
+                }
+                let rest: String = rest.iter().collect();
+                if let Some(syllable) =
+                    backtrack(&rest, tone_key, mark).filter(|s| !s.is_lone())
+                {
+                    return Some(MixedSyllable { stray: stray.iter().collect(), ..syllable });
+                }
+            }
+        }
+        if is_space { None } else { found }
+    }
+
+    /// 打字時給使用者看的注音提示：接下來按空白或任一聲調鍵會成的字裡，優先兩個注音以上、
+    /// 不用跳過尾巴、最長的那個，照標準順序排好（不含聲調）。湊不出來就回傳 None。
+    pub(crate) fn preview(&self) -> Option<String> {
+        [(' ', ""), ('6', "ˊ"), ('3', "ˇ"), ('4', "ˋ"), ('7', "˙")]
+            .into_iter()
+            .filter_map(|(key, mark)| {
+                let syllable = self.resolve(key, mark)?;
+                let symbols = syllable.symbols.trim_end_matches(mark).to_string();
+                let rank = (
+                    syllable.is_lone(),
+                    syllable.stray.chars().count(),
+                    std::cmp::Reverse(symbols.chars().count()),
+                );
+                Some((rank, symbols))
             })
-        })
+            // min_by_key keeps the first of equals, i.e. the order above
+            .min_by_key(|(rank, _)| *rank)
+            .map(|(_, symbols)| symbols)
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -143,7 +195,7 @@ impl MixedComposer {
 
     pub(crate) fn on_char(&mut self, c: char) -> MixedAction {
         if let Some(mark) = tone_mark(c) {
-            if let Some(syllable) = backtrack(&self.raw, c, mark) {
+            if let Some(syllable) = self.resolve(c, mark) {
                 self.raw.clear();
                 return MixedAction::Convert(syllable);
             }
@@ -166,7 +218,7 @@ impl MixedComposer {
         {
             return MixedAction::CommitText(format!("{} ", std::mem::take(&mut self.raw)));
         }
-        match backtrack(&self.raw, ' ', "") {
+        match self.resolve(' ', "") {
             Some(syllable) => {
                 self.raw.clear();
                 MixedAction::Convert(syllable)
@@ -187,6 +239,14 @@ impl MixedComposer {
             return MixedAction::PassThrough;
         }
         MixedAction::Pending
+    }
+}
+
+/// 兩個鍵是不是同一類（都是聲母、都是介音、或都是韻母）。
+fn same_slot(a: char, b: char) -> bool {
+    match (key_to_symbol(a), key_to_symbol(b)) {
+        (Some(a), Some(b)) => slot_of(a) == slot_of(b),
+        _ => false,
     }
 }
 
@@ -250,7 +310,7 @@ fn build(keys: &[char], tone_key: &str, mark: &str, dropped: String) -> Option<M
     }
     let mut key_seq: String = ordered.iter().collect();
     key_seq.push_str(tone_key);
-    Some(MixedSyllable { symbols, keys: key_seq, dropped })
+    Some(MixedSyllable { symbols, keys: key_seq, dropped, stray: String::new() })
 }
 
 #[cfg(test)]
@@ -280,7 +340,128 @@ mod tests {
     }
 
     fn syl(symbols: &str, keys: &str, dropped: &str) -> MixedSyllable {
-        MixedSyllable { symbols: symbols.into(), keys: keys.into(), dropped: dropped.into() }
+        MixedSyllable {
+            symbols: symbols.into(),
+            keys: keys.into(),
+            dropped: dropped.into(),
+            stray: String::new(),
+        }
+    }
+
+    fn avoid_lone() -> MixedComposer {
+        let mut c = MixedComposer::default();
+        c.set_avoid_lone(true);
+        c
+    }
+
+    /// 依序打完後，最後一個動作的結果：注音、送出的英文、或還留著的英文。
+    fn last(input: &str, mut c: MixedComposer) -> String {
+        match type_keys(input, &mut c).pop().unwrap() {
+            MixedAction::Convert(s) => s.symbols,
+            MixedAction::CommitText(t) => format!("en:{t}"),
+            MixedAction::Pending => format!("pending:{}", c.pending()),
+            MixedAction::PassThrough => "pass".into(),
+        }
+    }
+
+    #[test]
+    fn avoid_lone_is_off_by_default() {
+        assert_eq!(last("sjdifshjii ", MixedComposer::default()), "ㄛ");
+        assert_eq!(last("ok ", MixedComposer::default()), "ㄜ");
+    }
+
+    #[test]
+    fn avoid_lone_skips_stray_tail() {
+        for (input, want) in [
+            ("sjdifshjii ", "ㄘㄨㄛ"),
+            ("hjio ", "ㄘㄨㄛ"),
+            ("hjid ", "ㄘㄨㄛ"),
+            ("hjii4", "ㄘㄨㄛˋ"),
+            ("cll3", "ㄏㄠˇ"),
+        ] {
+            assert_eq!(last(input, avoid_lone()), want, "{input}");
+        }
+        let mut c = avoid_lone();
+        let Some(MixedAction::Convert(s)) = type_keys("sjdifshjii ", &mut c).pop() else {
+            panic!("not converted");
+        };
+        assert_eq!((s.keys.as_str(), s.dropped.as_str(), s.stray.as_str()), ("hji ", "sjdifs", "i"));
+        assert!(c.is_empty());
+    }
+
+    #[test]
+    fn avoid_lone_keeps_single_key_and_tone_key_characters() {
+        for (input, want) in [
+            ("i ", "ㄛ"),
+            ("u ", "ㄧ"),
+            ("5 ", "ㄓ"),
+            ("g4", "ㄕˋ"),
+            // a stray key in front, or leftovers of a failed try, must not block 是 / 五
+            ("dg4", "ㄕˋ"),
+            ("abc3g4", "ㄕˋ"),
+            ("uj3", "ㄨˇ"),
+            // 你 without its tone key, then 是: g and u are different kinds, nothing skipped
+            ("sug4", "ㄕˋ"),
+            ("cl3", "ㄏㄠˇ"),
+            ("lc ", "ㄏㄠ"),
+        ] {
+            assert_eq!(last(input, avoid_lone()), want, "{input}");
+        }
+    }
+
+    #[test]
+    fn avoid_lone_leaves_english_on_space() {
+        for w in ["ok", "hi", "pdf", "usb", "github", "iPhone", "hello", "win7", "dg"] {
+            assert_eq!(last(&format!("{w} "), avoid_lone()), format!("en:{w} "));
+        }
+    }
+
+    #[test]
+    fn avoid_lone_preview() {
+        for (input, want) in [
+            ("hjii", Some("ㄘㄨㄛ")),
+            ("cl", Some("ㄏㄠ")),
+            ("i", Some("ㄛ")),
+            ("dg", Some("ㄕ")),
+            ("ok", Some("ㄜ")),
+            // f and d collide, so a tone key would skip the f: pdf3 = ㄎㄣˇ
+            ("pdf", Some("ㄎㄣ")),
+            ("aq", None),
+        ] {
+            let mut c = avoid_lone();
+            type_keys(input, &mut c);
+            assert_eq!(c.preview().as_deref(), want, "{input}");
+        }
+    }
+
+    /// The hint used to be computed on its own; with the switch off it must still show the
+    /// longest tail that is a syllable in any tone.
+    #[test]
+    fn preview_unchanged_when_off() {
+        let old = |raw: &str| -> Option<String> {
+            let chars: Vec<char> = raw.chars().collect();
+            (1..=chars.len().min(3)).rev().find_map(|len| {
+                let tail = &chars[chars.len() - len..];
+                let mut used = HashSet::new();
+                if !tail.iter().all(|&c| key_to_symbol(c).is_some_and(|s| used.insert(slot_of(s)))) {
+                    return None;
+                }
+                ["", "ˊ", "ˇ", "ˋ", "˙"].iter().find_map(|mark| {
+                    build(tail, "", mark, String::new())
+                        .map(|s| s.symbols.trim_end_matches(*mark).to_string())
+                })
+            })
+        };
+        let keys: Vec<char> = "1qaz2wsxedcrfv5tgbyhnujm8ik,9ol.0p;/-3H".chars().collect();
+        for &a in &keys {
+            for &b in &keys {
+                for &d in &keys {
+                    let raw: String = [a, b, d].iter().collect();
+                    let c = MixedComposer { raw: raw.clone(), avoid_lone: false };
+                    assert_eq!(c.preview(), old(&raw), "{raw}");
+                }
+            }
+        }
     }
 
     #[test]

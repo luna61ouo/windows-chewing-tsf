@@ -2044,6 +2044,7 @@ impl ChewingTextService {
             self.mixed.reset();
         }
         let cfg = &self.cfg.chewing_tsf;
+        self.mixed.set_avoid_lone(cfg.exp_avoid_lone_bopomofo);
         self.kbtype = KeyboardLayoutCompat::try_from(cfg.keyboard_layout as u8)
             .unwrap_or(KeyboardLayoutCompat::Default);
         self.keymap = keymap_from_kbtype(self.kbtype);

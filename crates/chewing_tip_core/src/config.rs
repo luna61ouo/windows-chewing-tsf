@@ -127,6 +127,10 @@ pub struct ChewingTsfConfig {
     pub enable_mixed_input: bool,
     /// 微軟新注音式標點（預設開）：Ctrl＋, 出「，」；先按 ` 再按 , 也出「，」；` 連按兩次出 `
     pub ms_style_symbols: bool,
+    // ---- 實驗性設定（exp_ 開頭、一律預設關）：用穩了再移到正式設定、拿掉 exp_ ----
+    /// 混打時打了不只一個鍵、卻只湊得出單一注音 → 當成尾巴打錯，往前找完整的字，
+    /// 找不到就留英文
+    pub exp_avoid_lone_bopomofo: bool,
     pub keybind: Vec<KeybindValue>,
     pub auto_check_update_channel: String,
     #[serde(skip)]
@@ -211,6 +215,7 @@ impl Default for ChewingTsfConfig {
             sync_lang_mode_openclose: false,
             enable_mixed_input: true,
             ms_style_symbols: true,
+            exp_avoid_lone_bopomofo: false,
             keybind: vec![
                 KeybindValue {
                     key: "Ctrl+F12".to_string(),
