@@ -2,25 +2,23 @@
 <!-- Release list for the mixed-input fork; read by the tray "check for updates". -->
 <!-- msi + sha256: one-click update (download, verify SHA-256, run msiexec). notes: one item per line, shown before asking. -->
 <releases>
-  <release version="26.12.830" type="development">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.830-luna5</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.830-luna5/luna-ime-26.12.830.msi</msi>
-    <sha256>651de96d4941484ea24fefee89f316c78db1c7086a26c503d8db86e18bccd352</sha256>
+  <release version="26.12.832" type="development">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.832-luna6</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.832-luna6/luna-ime-26.12.832.msi</msi>
+    <sha256>0a919f1102791c7184cde4304bc24b1926884fa999df365719a2d1966ddd98b0</sha256>
     <notes>
-      新功能：多台電腦同步。設定視窗多了「同步」頁，綁定自己的 GitHub 帳號後，設定、英文字、中文詞會自動保持一樣
-      資料只存在你自己帳號的私人儲存庫，中間沒有別的伺服器
-      可以關掉「自動上傳」，也可以只同步字庫
+      新功能（實驗性，預設關）：自動學會被吃掉的英文字。discord我 變成 擃，刪掉重打兩次就會記住
+      開關在「設定露娜輸入法」→「打字行為」→「實驗性設定」；打開後「編輯使用者詞庫」會多一頁「自動學的」，跟自己加的分開
       更新後，已經開著的程式要關掉重開才會換成新版
     </notes>
   </release>
-  <release version="26.12.830" type="stable">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.830-luna5</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.830-luna5/luna-ime-26.12.830.msi</msi>
-    <sha256>651de96d4941484ea24fefee89f316c78db1c7086a26c503d8db86e18bccd352</sha256>
+  <release version="26.12.832" type="stable">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.832-luna6</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.832-luna6/luna-ime-26.12.832.msi</msi>
+    <sha256>0a919f1102791c7184cde4304bc24b1926884fa999df365719a2d1966ddd98b0</sha256>
     <notes>
-      新功能：多台電腦同步。設定視窗多了「同步」頁，綁定自己的 GitHub 帳號後，設定、英文字、中文詞會自動保持一樣
-      資料只存在你自己帳號的私人儲存庫，中間沒有別的伺服器
-      可以關掉「自動上傳」，也可以只同步字庫
+      新功能（實驗性，預設關）：自動學會被吃掉的英文字。discord我 變成 擃，刪掉重打兩次就會記住
+      開關在「設定露娜輸入法」→「打字行為」→「實驗性設定」；打開後「編輯使用者詞庫」會多一頁「自動學的」，跟自己加的分開
       更新後，已經開著的程式要關掉重開才會換成新版
     </notes>
   </release>
