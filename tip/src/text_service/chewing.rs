@@ -68,6 +68,7 @@ use super::menu::Menu;
 use super::resources::*;
 use super::theme::{ThemeDetector, WindowsTheme};
 use super::ui_elements::{CandidateList, FilterKeyResult, Model, Notification, NotificationModel};
+use super::user_files::UserFiles;
 use crate::com::G_HINSTANCE;
 use crate::keybind::Keybinding;
 use crate::text_service::TextService;
@@ -201,6 +202,8 @@ pub(super) struct ChewingTextService {
     dquote_open: bool,
     /// Same for ' (‘ ’).
     squote_open: bool,
+    /// The word files as they were when chewing_editor was built.
+    user_files: UserFiles,
 }
 
 impl ChewingTextService {
@@ -351,6 +354,7 @@ impl ChewingTextService {
             grave_pending: false,
             dquote_open: false,
             squote_open: false,
+            user_files: Default::default(),
             mixed_hint: None,
             mixed_hint_gen: Default::default(),
         };
@@ -587,6 +591,26 @@ impl ChewingTextService {
         context: &ITfContext,
         ev: SystemKeyboardEvent,
     ) -> Result<bool> {
+        let mut changed = self.user_files.changed();
+        if changed
+            && !self.is_composing()
+            && self.chewing_editor.is_empty()
+            && self.mixed.is_empty()
+        {
+            if let Err(error) = self.reload_user_words() {
+                error!("reload_user_words: {error:#}");
+            }
+            changed = false;
+        }
+        let handled = self.handle_keydown(context, ev);
+        if !changed {
+            // libchewing may have saved what it learned from this key: our own write.
+            self.user_files.mark_seen();
+        }
+        handled
+    }
+
+    fn handle_keydown(&mut self, context: &ITfContext, ev: SystemKeyboardEvent) -> Result<bool> {
         if !self.on_test_keydown(context, ev)? {
             return Ok(false);
         }
@@ -2080,6 +2104,7 @@ impl ChewingTextService {
         if !self.cfg.chewing_tsf.enable_mixed_input {
             self.mixed.reset();
         }
+        self.user_files = UserFiles::locate();
         let cfg = &self.cfg.chewing_tsf;
         self.mixed.set_avoid_lone(cfg.exp_avoid_lone_bopomofo);
         // Read every time: the file is small, and a sync tool may replace it with one whose
@@ -2101,6 +2126,18 @@ impl ChewingTextService {
             .filter_map(|kb| Keybinding::try_from(kb).ok())
             .collect();
         self.keybindings = keybindings;
+        Ok(())
+    }
+
+    /// Rereads the user's words; everything else stays as it is.
+    fn reload_user_words(&mut self) -> Result<()> {
+        self.user_files = UserFiles::locate();
+        let form = self.chewing_editor.editor_options().character_form;
+        self.chewing_editor = Self::build_editor_from_cfg(&self.cfg.chewing_tsf)?;
+        self.chewing_editor
+            .set_editor_options(|opt| opt.character_form = form);
+        self.mixed
+            .set_words(english_words::lookup_table(&Config::load_english_words()));
         Ok(())
     }
 

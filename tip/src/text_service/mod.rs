@@ -38,6 +38,7 @@ mod mixed;
 mod resources;
 mod theme;
 mod ui_elements;
+mod user_files;
 
 impl_context_error!(TipError);
 

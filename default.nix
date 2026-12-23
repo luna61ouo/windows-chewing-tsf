@@ -45,7 +45,13 @@ let
   prefsSrc = builtins.fetchGit {
     url = "https://github.com/luna61ouo/windows-chewing-preferences";
     ref = "luna-main";
-    rev = "f518c0bb0ccb7cb080e408212f5c7cee4a0d0d5e";
+    rev = "90358d32379a086f031a3830440b46b4c9d8a573";
+  };
+  # The fork with the English word list and one-line adding.
+  editorSrc = builtins.fetchGit {
+    url = "https://github.com/luna61ouo/windows-chewing-editor";
+    ref = "luna-main";
+    rev = "2ab4db3bcf0732e13b7722301006f02276c181ee";
   };
   # libchewing looks for the system dictionary under the 新酷音 folder unless told
   # otherwise at build time; ours lives under LunaIME.
@@ -64,7 +70,7 @@ let
       }
     );
   prefs = withLunaDictDir (pkgs.callPackage (prefsSrc + "/package.nix") { });
-  editor = withLunaDictDir (pkgs.callPackage (sources.windows-chewing-editor + "/package.nix") { });
+  editor = withLunaDictDir (pkgs.callPackage (editorSrc + "/package.nix") { });
 
   wix-cli = pkgs.callPackage ./nix/wix-cli.nix { };
   # data = pkgs.callPackage ./nix/libchewing-data.nix { };
