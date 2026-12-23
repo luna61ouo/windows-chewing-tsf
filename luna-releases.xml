@@ -2,23 +2,25 @@
 <!-- Release list for the mixed-input fork; read by the tray "check for updates". -->
 <!-- msi + sha256: one-click update (download, verify SHA-256, run msiexec). notes: one item per line, shown before asking. -->
 <releases>
-  <release version="26.12.834" type="development">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.834-luna7</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.834-luna7/luna-ime-26.12.834.msi</msi>
-    <sha256>1e0aecd389d68ed46610c724c16a1bcc6c8a1cff516817c285b7116a105271e0</sha256>
+  <release version="26.12.837" type="development">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.837-luna8</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.837-luna8/luna-ime-26.12.837.msi</msi>
+    <sha256>3ba4f140c146423fe093c7372d0589df37b65df8c3a3f8e23807555a38f9fe88</sha256>
     <notes>
-      「編輯使用者詞庫」的匯出、匯入合成一份檔案：匯出時勾選要放哪些，匯入時先看檔案裡有什麼、再勾要收哪些
-      以前分開匯出的檔案一樣能匯入；匯入只會加新的，不會刪掉原有的
+      修正：第一次綁定同步時跳出錯誤、每小時的自動同步沒有設定到。更新後打開一次「同步」頁就會自動補上，不用重新綁定
+      修正：輸入法檢查更新之後，那個程式關閉時可能閃退
+      綁定同步時，清單裡找不到 luna-ime-sync 可以按一下回去建立
       更新後，已經開著的程式要關掉重開才會換成新版
     </notes>
   </release>
-  <release version="26.12.834" type="stable">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.834-luna7</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.834-luna7/luna-ime-26.12.834.msi</msi>
-    <sha256>1e0aecd389d68ed46610c724c16a1bcc6c8a1cff516817c285b7116a105271e0</sha256>
+  <release version="26.12.837" type="stable">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.837-luna8</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.837-luna8/luna-ime-26.12.837.msi</msi>
+    <sha256>3ba4f140c146423fe093c7372d0589df37b65df8c3a3f8e23807555a38f9fe88</sha256>
     <notes>
-      「編輯使用者詞庫」的匯出、匯入合成一份檔案：匯出時勾選要放哪些，匯入時先看檔案裡有什麼、再勾要收哪些
-      以前分開匯出的檔案一樣能匯入；匯入只會加新的，不會刪掉原有的
+      修正：第一次綁定同步時跳出錯誤、每小時的自動同步沒有設定到。更新後打開一次「同步」頁就會自動補上，不用重新綁定
+      修正：輸入法檢查更新之後，那個程式關閉時可能閃退
+      綁定同步時，清單裡找不到 luna-ime-sync 可以按一下回去建立
       更新後，已經開著的程式要關掉重開才會換成新版
     </notes>
   </release>
