@@ -65,20 +65,40 @@ fn slot_of(symbol: char) -> Slot {
     }
 }
 
-/// 合法音節（含聲調符號，一聲不帶符號），由 libchewing 的 word.csv 第三欄產生。
-fn valid_syllables() -> &'static HashSet<&'static str> {
-    static TABLE: OnceLock<HashSet<&'static str>> = OnceLock::new();
+/// 合法音節（含聲調符號，一聲不帶符號）→ 有多常用。音節由 libchewing 的 word.csv 第三欄產生；
+/// 常用度是 tsi.csv 裡用到它的詞頻總和取 log2，只給 [`super::learn`] 猜英文字切在哪裡用。
+fn valid_syllables() -> &'static HashMap<&'static str, u8> {
+    static TABLE: OnceLock<HashMap<&'static str, u8>> = OnceLock::new();
     TABLE.get_or_init(|| {
         include_str!("mixed_syllables.txt")
             .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+            .filter_map(|l| l.trim().split_once(' '))
+            .map(|(syllable, common)| (syllable, common.parse().unwrap_or(0)))
             .collect()
     })
 }
 
+pub(crate) const TONES: [(char, &str); 5] =
+    [(' ', ""), ('6', "ˊ"), ('3', "ˇ"), ('4', "ˋ"), ('7', "˙")];
+
+/// 這幾個鍵剛好是一個字、一個不剩：這個音節有多常用（log2）、鍵是不是照一般順序打的。
+pub(crate) fn whole_syllable(keys: &str, mark: &str) -> Option<(u8, bool)> {
+    let slots: Vec<Slot> = keys
+        .chars()
+        .map(|k| key_to_symbol(k).map(slot_of))
+        .collect::<Option<_>>()?;
+    let distinct: HashSet<&Slot> = slots.iter().collect();
+    if slots.is_empty() || distinct.len() != slots.len() {
+        return None;
+    }
+    let chars: Vec<char> = keys.chars().collect();
+    let syllable = build(&chars, "", mark, String::new())?;
+    let common = *valid_syllables().get(syllable.symbols.as_str())?;
+    Some((common, syllable.keys == keys))
+}
+
 /// 轉出來的一個字。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MixedSyllable {
     /// 注音（含聲調符號），例如 "ㄏㄠˇ"
     pub(crate) symbols: String,
@@ -90,6 +110,8 @@ pub(crate) struct MixedSyllable {
     pub(crate) stray: String,
     /// 前面是字庫裡的英文字，要留下來、排在這個字前面
     pub(crate) kept: String,
+    /// 打出這個字的所有按鍵原文，含最後的聲調鍵或空白
+    pub(crate) typed: String,
 }
 
 impl MixedSyllable {
@@ -139,6 +161,10 @@ impl MixedComposer {
 
     pub(crate) fn set_words(&mut self, words: HashMap<String, String>) {
         self.words = words;
+    }
+
+    pub(crate) fn is_library_word(&self, typed: &str) -> bool {
+        self.words.contains_key(&typed.to_ascii_lowercase())
     }
 
     pub(crate) fn has_converted(&self) -> bool {
@@ -233,7 +259,7 @@ impl MixedComposer {
         if let Some((_, word)) = self.space_word() {
             return Some(word);
         }
-        [(' ', ""), ('6', "ˊ"), ('3', "ˇ"), ('4', "ˋ"), ('7', "˙")]
+        TONES
             .into_iter()
             .filter_map(|(key, mark)| {
                 let syllable = self.convert(&self.raw, key, mark)?;
@@ -268,10 +294,10 @@ impl MixedComposer {
 
     pub(crate) fn on_char(&mut self, c: char) -> MixedAction {
         if let Some(mark) = tone_mark(c) {
-            if let Some(syllable) = self.convert(&self.raw, c, mark) {
-                let typed = std::mem::take(&mut self.raw);
+            if let Some(mut syllable) = self.convert(&self.raw, c, mark) {
+                syllable.typed = std::mem::take(&mut self.raw) + &c.to_string();
                 if syllable.kept.is_empty() {
-                    self.converted.push(format!("{typed}{c}"));
+                    self.converted.push(syllable.typed.clone());
                 } else {
                     self.converted.clear();
                 }
@@ -309,8 +335,8 @@ impl MixedComposer {
             return MixedAction::CommitText(format!("{} ", std::mem::take(&mut self.raw)));
         }
         match self.convert(&self.raw, ' ', "") {
-            Some(syllable) => {
-                self.raw.clear();
+            Some(mut syllable) => {
+                syllable.typed = std::mem::take(&mut self.raw) + " ";
                 MixedAction::Convert(syllable)
             }
             None => MixedAction::CommitText(format!("{} ", std::mem::take(&mut self.raw))),
@@ -366,7 +392,7 @@ fn backtrack(buffer: &str, tone_key: char, mark: &str) -> Option<MixedSyllable> 
 const ENGLISH_WORDS: &str = include_str!("english_words.txt");
 
 /// Binary search straight on the embedded text, no allocation.
-fn is_english_word(word: &str) -> bool {
+pub(crate) fn is_english_word(word: &str) -> bool {
     let bytes = ENGLISH_WORDS.as_bytes();
     let (mut lo, mut hi) = (0usize, bytes.len());
     while lo < hi {
@@ -397,12 +423,12 @@ fn build(keys: &[char], tone_key: &str, mark: &str, dropped: String) -> Option<M
     });
     let mut symbols: String = ordered.iter().map(|&k| key_to_symbol(k).unwrap()).collect();
     symbols.push_str(mark);
-    if !valid_syllables().contains(symbols.as_str()) {
+    if !valid_syllables().contains_key(symbols.as_str()) {
         return None;
     }
     let mut key_seq: String = ordered.iter().collect();
     key_seq.push_str(tone_key);
-    Some(MixedSyllable { symbols, keys: key_seq, dropped, stray: String::new(), kept: String::new() })
+    Some(MixedSyllable { symbols, keys: key_seq, dropped, ..Default::default() })
 }
 
 #[cfg(test)]
@@ -425,7 +451,7 @@ mod tests {
         type_keys(input, &mut MixedComposer::default())
             .into_iter()
             .filter_map(|a| match a {
-                MixedAction::Convert(s) => Some(s),
+                MixedAction::Convert(s) => Some(MixedSyllable { typed: String::new(), ..s }),
                 _ => None,
             })
             .collect()
@@ -436,8 +462,7 @@ mod tests {
             symbols: symbols.into(),
             keys: keys.into(),
             dropped: dropped.into(),
-            stray: String::new(),
-            kept: String::new(),
+            ..Default::default()
         }
     }
 
@@ -641,6 +666,30 @@ mod tests {
     #[test]
     fn table_loaded() {
         assert!(valid_syllables().len() > 1300);
+    }
+
+    #[test]
+    fn typed_is_what_was_pressed() {
+        let typed = |input: &str| match type_keys(input, &mut with_words("Pi")).pop() {
+            Some(MixedAction::Convert(s)) => s.typed,
+            other => panic!("{input}: {other:?}"),
+        };
+        for input in ["cl3", "kicadji3", "lc ", "Hcl3", "picl3"] {
+            assert_eq!(typed(input), input);
+        }
+        assert_eq!(typed("su3xcl3"), "xcl3");
+    }
+
+    #[test]
+    fn how_common_a_whole_syllable_is() {
+        let (me, _) = whole_syllable("ji", "ˇ").unwrap();
+        let (rare, _) = whole_syllable("dji", "ˇ").unwrap();
+        assert!(me > rare + 5, "{me} {rare}");
+        assert!(whole_syllable("ji", "ˇ").unwrap().1);
+        assert!(!whole_syllable("ij", "ˇ").unwrap().1);
+        for keys in ["", "aji", "jj", "Ji", "j3"] {
+            assert_eq!(whole_syllable(keys, "ˇ"), None, "{keys}");
+        }
     }
 
     #[test]

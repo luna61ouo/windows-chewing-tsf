@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! 使用者的英文字庫：純文字、一行一個字，放在使用者資料夾的 `english_words.txt`。
+//! 自動學到的字（實驗性）格式一樣，另外放在 `english_learned.txt`，不跟自己加的混在一起。
 //! 只有字串處理，不碰檔案（讀寫在 `Config`），設定視窗和輸入法共用同一套規則。
 
 use std::collections::{HashMap, HashSet};
 
 pub const FILENAME: &str = "english_words.txt";
+pub const LEARNED_FILENAME: &str = "english_learned.txt";
 
 /// 混打時打得出來的字元才有用：英數字，加上本身是注音鍵的 - . , / ;
 pub fn is_usable(word: &str) -> bool {
