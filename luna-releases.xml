@@ -2,23 +2,27 @@
 <!-- Release list for the mixed-input fork; read by the tray "check for updates". -->
 <!-- msi + sha256: one-click update (download, verify SHA-256, run msiexec). notes: one item per line, shown before asking. -->
 <releases>
-  <release version="26.12.825" type="development">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.825-luna3</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.825-luna3/luna-ime-26.12.825.msi</msi>
-    <sha256>d856e16ab2a05152ba07e47f20fd2fa97dff34f7663559c7faa66d3c98ff6667</sha256>
+  <release version="26.12.827" type="development">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.827-luna4</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.827-luna4/luna-ime-26.12.827.msi</msi>
+    <sha256>a31476f96ac202d9b5ed4fcebcbc907261337902d43cb8e3efe6810668915473</sha256>
     <notes>
-      新增英文字庫：常用的英文字按空白會留下來，可以匯入、匯出（設定視窗的「英文字庫」）
-      新增實驗性設定：打錯時不要變成單一注音，預設關（「打字行為」最下面）
+      右鍵選單的「編輯使用者詞庫」整個重做：打開直接打字、按 Enter 就加入
+      英文字庫搬到這個視窗（原本在設定視窗），已經存的字都還在
+      中文詞的注音會自動帶出來，匯入改成只加新的、不再蓋掉原有的
+      修正：加完詞再打字，剛加的詞可能不見
       更新後，已經開著的程式要關掉重開才會換成新版
     </notes>
   </release>
-  <release version="26.12.825" type="stable">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.825-luna3</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.825-luna3/luna-ime-26.12.825.msi</msi>
-    <sha256>d856e16ab2a05152ba07e47f20fd2fa97dff34f7663559c7faa66d3c98ff6667</sha256>
+  <release version="26.12.827" type="stable">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.827-luna4</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.827-luna4/luna-ime-26.12.827.msi</msi>
+    <sha256>a31476f96ac202d9b5ed4fcebcbc907261337902d43cb8e3efe6810668915473</sha256>
     <notes>
-      新增英文字庫：常用的英文字按空白會留下來，可以匯入、匯出（設定視窗的「英文字庫」）
-      新增實驗性設定：打錯時不要變成單一注音，預設關（「打字行為」最下面）
+      右鍵選單的「編輯使用者詞庫」整個重做：打開直接打字、按 Enter 就加入
+      英文字庫搬到這個視窗（原本在設定視窗），已經存的字都還在
+      中文詞的注音會自動帶出來，匯入改成只加新的、不再蓋掉原有的
+      修正：加完詞再打字，剛加的詞可能不見
       更新後，已經開著的程式要關掉重開才會換成新版
     </notes>
   </release>
