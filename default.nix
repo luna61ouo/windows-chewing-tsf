@@ -51,7 +51,7 @@ let
   editorSrc = builtins.fetchGit {
     url = "https://github.com/luna61ouo/windows-chewing-editor";
     ref = "luna-main";
-    rev = "682fa0c88e3091657af2046b7deca03701fe8609";
+    rev = "fc03d4b209d1900e4b062982d497da2c46432c0c";
   };
   # libchewing looks for the system dictionary under the 新酷音 folder unless told
   # otherwise at build time; ours lives under LunaIME.
