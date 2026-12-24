@@ -136,7 +136,7 @@ pub struct ChewingTsfConfig {
     /// 混打時打了不只一個鍵、卻只湊得出單一注音 → 當成尾巴打錯，往前找完整的字，
     /// 找不到就留英文
     pub exp_avoid_lone_bopomofo: bool,
-    /// 混打時英文被吃掉、刪掉重打，同一個字兩次就自動記進 english_learned.txt。
+    /// 混打時英文被吃掉、刪掉後單獨重打一次，或同一個字刪掉兩次，就自動記進 english_learned.txt。
     /// 關掉時那份清單留著，但不使用也不顯示
     pub exp_learn_english_words: bool,
     pub keybind: Vec<KeybindValue>,

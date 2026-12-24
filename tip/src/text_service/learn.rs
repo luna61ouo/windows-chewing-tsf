@@ -3,7 +3,8 @@
 //! 實驗性（exp_learn_english_words）：自動學英文字。純邏輯，不碰 Windows 也不碰檔案。
 //!
 //! 英文後面直接接中文時，英文會被當雜訊丟掉（kicad我 → 擃）。使用者看到就會把那個字刪掉
-//! 重打。[`Watcher`] 認出「英文被吃掉、又被刪掉」，[`Log`] 記下來；同一個英文字兩次就學起來。
+//! 重打。[`Watcher`] 認出「英文被吃掉、又被刪掉」，[`Log`] 記下來；同一個英文字兩次就學起來，
+//! 刪掉後把它單獨打出來送出的，一次就學。
 //!
 //! 難的是英文字切在哪裡：`kicadji3` 可以是 kicad＋我，也可以是 kica＋擃。每轉出一個字，
 //! 按鍵就重新算，所以英文字的開頭是確定的，只有結尾要猜，線索依可靠度：
@@ -127,6 +128,15 @@ impl Entry {
     fn is_clearly_english(&self) -> bool {
         !self.answer.is_empty() || self.typed.chars().any(|c| c.is_ascii_uppercase())
     }
+
+    /// 刪掉以後單獨打出來送出：一次就夠。整段都是注音的（rupwu0）可能只是又忘了打聲調，
+    /// 除非是認得的英文或打了大寫。
+    fn says_it_is(&self, word: &str) -> bool {
+        self.answer.eq_ignore_ascii_case(word)
+            && (is_known_english(word)
+                || self.answer.chars().any(|c| c.is_ascii_uppercase())
+                || !is_all_chinese(word))
+    }
 }
 
 /// 被吃掉又被刪掉的紀錄。只留在這台電腦。
@@ -215,7 +225,9 @@ impl Log {
             .zip(&all)
             .filter_map(|(e, cuts)| cuts.contains_key(word).then_some(e))
             .collect();
-        let needed = if mentions.iter().any(|e| e.is_clearly_english()) {
+        let needed = if self.0[latest].says_it_is(word) {
+            1
+        } else if mentions.iter().any(|e| e.is_clearly_english()) {
             2
         } else {
             times_needed(word)?
@@ -505,13 +517,26 @@ mod tests {
             assert_eq!(learned(&format!("wxyzwu/6<wxyzwu/6<{answer}")), ["wxyzw"]);
         }
         assert_eq!(learned("wxyzwu/6<wxyz\nwxyzwu/6<"), ["wxyz"]);
-        // once is not enough, and other English is not an answer
-        assert_eq!(learned("wxyzwu/6<wxyz\n"), [""; 0]);
+        // other English is not an answer
         assert_eq!(learned("wxyzwu/6<wxyzwu/6<hello xy\n"), [""; 0]);
         // too late to be about that mistake
         let mut ime = Ime::knowing("");
         ime.keys("wxyzwu/6<wxyzwu/6<").now += ANSWER_WITHIN;
         assert!(ime.keys("wxyz\n").words().is_empty());
+    }
+
+    #[test]
+    fn typing_it_on_its_own_is_enough_once() {
+        assert_eq!(learned("wxyzwu/6<wxyz\n"), ["wxyz"]);
+        assert_eq!(learned("CPUs84<CPU\n"), ["CPU"]);
+        assert_eq!(learned("SPSSDcl3<SPSSD\n"), ["SPSSD"]);
+        assert_eq!(learned("cpus84<cpu\n"), ["cpu"]);
+        // not without the mistake, without deleting it, or when it was something else
+        assert_eq!(learned("wxyz\n"), [""; 0]);
+        assert_eq!(learned("wxyzwu/6|wxyz\n"), [""; 0]);
+        assert_eq!(learned("wxyzwu/6<hello\n"), [""; 0]);
+        // forgot the tones both times: 今天
+        assert_eq!(learned("rupwu0 <rupwu0\n"), [""; 0]);
     }
 
     #[test]
@@ -632,7 +657,9 @@ mod tests {
     #[test]
     fn log_survives_the_file() {
         let mut ime = Ime::knowing("");
-        ime.keys("kicad <wxyzwu/6<wxyz\n");
+        ime.keys("kicad <");
+        // answered, but not learned: from a version that wanted it twice
+        ime.log += &format!("{}\twxyzwu/6\t\twxyz\n", ime.now);
         let log = Log::parse(&ime.log, ime.now);
         assert_eq!(log.0.len(), 2);
         assert_eq!(
