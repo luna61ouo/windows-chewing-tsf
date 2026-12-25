@@ -30,6 +30,7 @@ use chewing_tip_core::english_words;
 use super::learn::{self, Learned};
 use super::mixed::{MixedAction, MixedComposer};
 use chewing_tip_core::shell::{migrate_user_dir, open_url, should_migrate_user_dir};
+use chewing_tip_core::typeable::typeable;
 use log::{debug, error, info};
 use scoped_error::impl_context_error;
 use scoped_error::{ErrorExt, expect_error};
@@ -1200,8 +1201,9 @@ impl ChewingTextService {
     }
 
     fn insert_text(&self, context: &ITfContext, text: &str) -> Result<()> {
+        let text = typeable(text);
         debug!(text; "going to request immediate text insertion");
-        let htext = text.into();
+        let htext = text.as_str().into();
         let session = InsertText::new(context.clone(), htext).into_object();
         request_edit_session(
             context,
@@ -1233,6 +1235,8 @@ impl ChewingTextService {
         segments: Vec<(usize, usize)>,
         cursor: usize,
     ) -> Result<()> {
+        let commit = typeable(commit);
+        let commit = commit.as_str();
         debug!(commit, preedit; "set composition string");
         let commit = if self.output_simp_chinese {
             zhconv(commit, Variant::ZhHans).into()

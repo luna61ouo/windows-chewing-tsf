@@ -30,6 +30,8 @@ pub enum Error {
     NoPlace,
     /// Anyone could read it.
     Public,
+    /// Stopped until the user has answered.
+    Asking,
     Other(String),
 }
 
@@ -46,6 +48,7 @@ impl std::fmt::Display for Error {
                 "存放的地方是公開的，別人看得到你的字庫，所以先不同步。\
                  請到 GitHub 把它改成 Private（私人）"
             }
+            Error::Asking => "同步先停下來，等你決定",
             Error::Other(text) => text,
         })
     }
@@ -100,8 +103,20 @@ pub struct Place {
     pub name: String,
 }
 
+/// One upload in the history of the file.
+#[derive(Clone, Debug, Serialize)]
+pub struct Version {
+    pub id: String,
+    /// As GitHub writes it: `2026-12-24T10:44:52Z`.
+    pub at: String,
+    /// `computer：what changed`
+    pub what: String,
+}
+
 pub struct Github {
     agent: Agent,
+    /// Without a slash at the end; the tests have their own.
+    pub(super) api: String,
 }
 
 /// How a call was answered, before anyone decides what the status means here.
@@ -139,6 +154,7 @@ impl Default for Github {
                     .http_status_as_error(false)
                     .user_agent("luna-ime-sync")
             }),
+            api: "https://api.github.com".into(),
         }
     }
 }
@@ -181,7 +197,7 @@ impl Github {
     fn get(&self, token: &Token, path: &str, accept: &str) -> Result<Answer, Error> {
         Self::finish(
             self.agent
-                .get(format!("https://api.github.com{path}"))
+                .get(format!("{}{path}", self.api))
                 .header("Authorization", format!("Bearer {}", token.access))
                 .header("Accept", accept)
                 .header("X-GitHub-Api-Version", "2022-11-28")
@@ -311,9 +327,42 @@ impl Github {
         place(&self.get_json(token, &format!("/repositories/{id}"))?)
     }
 
+    /// The latest uploads, newest first.
+    pub fn versions(&self, token: &Token, place: &Place) -> Result<Vec<Version>, Error> {
+        let path = format!("/repos/{}/commits?path={FILE}&per_page=50", place.name);
+        let found = self.get_json(token, &path)?;
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        Ok(found
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|v| Version {
+                id: text(&v["sha"]),
+                at: text(&v["commit"]["committer"]["date"]),
+                what: text(&v["commit"]["message"]),
+            })
+            .collect())
+    }
+
     /// The content and the version it is; `None`: nothing saved yet.
     pub fn read(&self, token: &Token, place: &Place) -> Result<Option<(Vec<u8>, String)>, Error> {
-        let path = format!("/repos/{}/contents/{FILE}", place.name);
+        self.read_at(token, place, "")
+    }
+
+    /// `id`: of a `Version`; empty: the latest.
+    pub fn read_at(
+        &self,
+        token: &Token,
+        place: &Place,
+        id: &str,
+    ) -> Result<Option<(Vec<u8>, String)>, Error> {
+        let mut path = format!("/repos/{}/contents/{FILE}", place.name);
+        if !id.is_empty() {
+            if !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(Error::NoPlace);
+            }
+            path.push_str(&format!("?ref={id}"));
+        }
         let answer = self.get(token, &path, "application/vnd.github+json")?;
         if answer.status == 404 {
             return Ok(None);
@@ -360,10 +409,7 @@ impl Github {
         }
         let answer = Self::finish(
             self.agent
-                .put(format!(
-                    "https://api.github.com/repos/{}/contents/{FILE}",
-                    place.name
-                ))
+                .put(format!("{}/repos/{}/contents/{FILE}", self.api, place.name))
                 .header("Authorization", format!("Bearer {}", token.access))
                 .header("Accept", "application/vnd.github+json")
                 .header("X-GitHub-Api-Version", "2022-11-28")

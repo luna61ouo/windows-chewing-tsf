@@ -47,7 +47,7 @@ pub struct Doc {
 pub fn stamp(known: &Items, here: &Values, now: u64, gone_means_deleted: bool) -> Items {
     let mut items = known.clone();
     // Later than the version it replaces even when this computer's clock is behind.
-    let later_than = |old: Option<&Item>| now.max(old.map_or(0, |i| i.at + 1));
+    let later_than = |old: Option<&Item>| now.max(old.map_or(0, |i| i.at.saturating_add(1)));
     for (key, value) in here {
         let old = known.get(key);
         if old.and_then(|i| i.value.as_ref()) != Some(value) {
@@ -235,7 +235,16 @@ pub fn parse(bytes: &[u8]) -> Result<(Doc, Saved), String> {
             _ => String::new(),
         },
     };
-    let doc = serde_json::from_value(Value::Object(top)).map_err(|_| unreadable)?;
+    let mut doc: Doc = serde_json::from_value(Value::Object(top)).map_err(|_| unreadable)?;
+    // A time no clock will reach would beat every later change.
+    for items in [
+        &mut doc.settings,
+        &mut doc.english,
+        &mut doc.learned,
+        &mut doc.chinese,
+    ] {
+        items.values_mut().for_each(|i| i.at = i.at.min(1 << 52));
+    }
     Ok((doc, saved))
 }
 

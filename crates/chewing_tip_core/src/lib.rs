@@ -8,4 +8,5 @@ pub mod shell;
 // There is no ureq on i686, and no program of ours there that syncs.
 #[cfg(not(target_arch = "x86"))]
 pub mod sync;
+pub mod typeable;
 pub mod update;
