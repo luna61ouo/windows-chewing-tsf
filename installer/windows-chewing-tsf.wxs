@@ -129,11 +129,15 @@
         <CustomAction Id="UnregisterTSF" FileRef="tsfreg.exe" ExeCommand="-u" Impersonate="no" Execute="deferred" Return="ignore" />
         <CustomAction Id="EnableTIP" FileRef="tsfreg.exe" ExeCommand="-i" Impersonate="yes" Execute="deferred" Return="ignore" />
         <CustomAction Id="DisableTIP" FileRef="tsfreg.exe" ExeCommand="-d" Impersonate="yes" Execute="deferred" Return="ignore" />
+        <CustomAction Id="ResumeSync" FileRef="ChewingPreferences.exe" ExeCommand="--sync" Impersonate="yes" Execute="commit" Return="asyncNoWait" />
         <InstallExecuteSequence>
             <Custom Action="RegisterTSF" After="WriteRegistryValues" Condition="Installed=&quot;&quot; AND PREVIOUSVERSIONSINSTALLED=&quot;&quot;" />
             <Custom Action="EnableTIP" After="RegisterTSF" Condition="Installed=&quot;&quot; AND PREVIOUSVERSIONSINSTALLED=&quot;&quot;" />
             <Custom Action="UnregisterTSF" Before="RemoveRegistryValues" Condition="PREVIOUSVERSIONSINSTALLED=&quot;&quot; AND REMOVE=&quot;ALL&quot;" />
-            <Custom Action="DisableTIP" Before="UnregisterTSF" Condition="PREVIOUSVERSIONSINSTALLED=&quot;&quot; AND REMOVE=&quot;ALL&quot;" />
+            <!-- Not when a newer version replaces this one: it turns the hourly sync off. -->
+            <Custom Action="DisableTIP" Before="UnregisterTSF" Condition="PREVIOUSVERSIONSINSTALLED=&quot;&quot; AND REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+            <!-- Versions up to 26.12.842 do turn it off when replaced. This puts it back, if the user had it on. -->
+            <Custom Action="ResumeSync" Before="InstallFinalize" Condition="NOT (REMOVE=&quot;ALL&quot;)" />
         </InstallExecuteSequence>
     </Package>
 </Wix>

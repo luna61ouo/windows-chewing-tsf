@@ -134,6 +134,9 @@ impl Pc {
         pc
     }
     fn bind(&self) {
+        self.bind_with(false)
+    }
+    fn bind_with(&self, upload_settings: bool) {
         let account = Account {
             name: "me".into(),
             id: 1,
@@ -143,7 +146,9 @@ impl Pc {
             name: "me/words".into(),
         };
         let token = self.sync.token().unwrap();
-        self.sync.bind(&account, &place, &token, false).unwrap();
+        self.sync
+            .bind(&account, &place, &token, upload_settings)
+            .unwrap();
     }
     fn put(&self, f: &str, s: &str) {
         fs::write(self.dir.path().join(f), s).unwrap()
@@ -294,4 +299,43 @@ fn a_time_in_the_far_future_does_not_win_forever() {
     a.auto();
     b.auto();
     assert!(a.get(SETTINGS).contains("cand_per_page = 8"));
+}
+
+#[test]
+fn a_device_with_words_only_leaves_the_settings_alone() {
+    let (a, b, uploads) = two();
+    let url = a.sync.github.api.clone();
+    let mut quest = Pc::new("Quest", &url);
+    quest.sync = quest.sync.words_only();
+    for file in [SETTINGS, ENGLISH, CHINESE] {
+        fs::remove_file(quest.dir.path().join(file)).unwrap();
+    }
+    let settings = || {
+        let all = uploads.lock().unwrap();
+        merge::parse(all.last().unwrap().0.as_bytes()).unwrap().0.settings
+    };
+    a.put(SETTINGS, "cand_per_page = 6\nkeybind = []\n");
+    a.auto();
+    let before = settings();
+    assert!(!before.is_empty());
+
+    // What setting up does when no settings differ, as there are none here.
+    quest.bind_with(true);
+    assert_eq!(settings(), before);
+    assert_eq!(quest.count(), a.count());
+    assert!(!quest.dir.path().join(SETTINGS).exists());
+    quest.put(ENGLISH, &format!("{}quest\n", quest.get(ENGLISH)));
+    quest.auto();
+    assert_eq!(settings(), before);
+    a.auto();
+    b.auto();
+    assert!(a.get(ENGLISH).contains("quest") && b.get(ENGLISH).contains("quest"));
+    assert!(a.get(SETTINGS).contains("cand_per_page = 6"));
+
+    // Going back to an earlier version there takes only the words along.
+    let versions = quest.sync.versions().unwrap();
+    quest.sync.restore(&versions[1].id).unwrap();
+    assert_eq!(settings(), before);
+    a.auto();
+    assert!(!a.get(ENGLISH).contains("quest") && a.get(SETTINGS).contains("cand_per_page = 6"));
 }

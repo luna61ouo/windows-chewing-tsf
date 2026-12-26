@@ -9,9 +9,10 @@ use windows_core::PCWSTR;
 use crate::{
     com::G_HINSTANCE,
     text_service::resources::{
-        IDI_CHI, IDI_CHI_DARK, IDI_CHI_DARK_DOT, IDI_CHI_DOT, IDI_ENG, IDI_ENG_DARK,
-        IDI_ENG_DARK_DOT, IDI_ENG_DOT, IDI_FULL_SHAPE, IDI_HALF_SHAPE, IDI_SIMP, IDI_SIMP_DARK,
-        IDI_SIMP_DARK_DOT, IDI_SIMP_DOT,
+        IDI_CHI, IDI_CHI_ALERT, IDI_CHI_DARK, IDI_CHI_DARK_ALERT, IDI_CHI_DARK_DOT, IDI_CHI_DOT,
+        IDI_ENG, IDI_ENG_ALERT, IDI_ENG_DARK, IDI_ENG_DARK_ALERT, IDI_ENG_DARK_DOT, IDI_ENG_DOT,
+        IDI_FULL_SHAPE, IDI_HALF_SHAPE, IDI_SIMP, IDI_SIMP_ALERT, IDI_SIMP_DARK,
+        IDI_SIMP_DARK_ALERT, IDI_SIMP_DARK_DOT, IDI_SIMP_DOT,
     },
 };
 
@@ -21,6 +22,8 @@ pub(crate) struct IconSet {
     pub(crate) light: HICON,
     pub(crate) dark_dot: HICON,
     pub(crate) light_dot: HICON,
+    pub(crate) dark_alert: HICON,
+    pub(crate) light_alert: HICON,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -41,18 +44,24 @@ impl LangIconSet {
                 light: load_icon(g_hinstance, IDI_CHI),
                 dark_dot: load_icon(g_hinstance, IDI_CHI_DARK_DOT),
                 light_dot: load_icon(g_hinstance, IDI_CHI_DOT),
+                dark_alert: load_icon(g_hinstance, IDI_CHI_DARK_ALERT),
+                light_alert: load_icon(g_hinstance, IDI_CHI_ALERT),
             },
             sc: IconSet {
                 dark: load_icon(g_hinstance, IDI_SIMP_DARK),
                 light: load_icon(g_hinstance, IDI_SIMP),
                 dark_dot: load_icon(g_hinstance, IDI_SIMP_DARK_DOT),
                 light_dot: load_icon(g_hinstance, IDI_SIMP_DOT),
+                dark_alert: load_icon(g_hinstance, IDI_SIMP_DARK_ALERT),
+                light_alert: load_icon(g_hinstance, IDI_SIMP_ALERT),
             },
             en: IconSet {
                 dark: load_icon(g_hinstance, IDI_ENG_DARK),
                 light: load_icon(g_hinstance, IDI_ENG),
                 dark_dot: load_icon(g_hinstance, IDI_ENG_DARK_DOT),
                 light_dot: load_icon(g_hinstance, IDI_ENG_DOT),
+                dark_alert: load_icon(g_hinstance, IDI_ENG_DARK_ALERT),
+                light_alert: load_icon(g_hinstance, IDI_ENG_ALERT),
             },
             full_shape: load_icon(g_hinstance, IDI_FULL_SHAPE),
             half_shape: load_icon(g_hinstance, IDI_HALF_SHAPE),

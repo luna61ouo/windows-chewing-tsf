@@ -30,6 +30,7 @@ use chewing_tip_core::english_words;
 use super::learn::{self, Learned};
 use super::mixed::{MixedAction, MixedComposer};
 use chewing_tip_core::shell::{migrate_user_dir, open_url, should_migrate_user_dir};
+use chewing_tip_core::sync_health::{Health, check_this_computer};
 use chewing_tip_core::typeable::typeable;
 use log::{debug, error, info};
 use scoped_error::impl_context_error;
@@ -192,6 +193,8 @@ pub(super) struct ChewingTextService {
     mixed_hint: Option<ComObject<Notification>>,
     /// Bumped whenever the hint is hidden, so a queued re-placement does not show it again.
     mixed_hint_gen: Rc<Cell<u64>>,
+    sync_health: Health,
+    sync_checked: Option<Instant>,
     candidate_list: Option<ComObject<CandidateList>>,
     composition: Rc<RefCell<Option<ITfComposition>>>,
     pending_edit: Weak<RefCell<Option<CompositionString>>>,
@@ -366,6 +369,8 @@ impl ChewingTextService {
             user_files: Default::default(),
             mixed_hint: None,
             mixed_hint_gen: Default::default(),
+            sync_health: Default::default(),
+            sync_checked: None,
         };
 
         if let Err(error) = cts.init_openclose(tid) {
@@ -421,6 +426,7 @@ impl ChewingTextService {
         if let Err(error) = self.cfg.reload_if_needed() {
             error!("on_thread_focus: {}", error.report());
         }
+        self.check_sync(false);
         self.apply_runtime_config()?;
         self.sync_lang_mode(true)?;
         Ok(())
@@ -616,7 +622,47 @@ impl ChewingTextService {
             // libchewing may have saved what it learned from this key: our own write.
             self.user_files.mark_seen();
         }
+        self.check_sync(false);
         handled
+    }
+
+    /// Shows on the icon and in the menu when syncing needs the user. Cheap enough for
+    /// every key: it looks once an hour, or once a minute while something is wrong.
+    fn check_sync(&mut self, now: bool) {
+        let every = match self.sync_health.watch {
+            true => Duration::from_secs(60),
+            false => Duration::from_secs(60 * 60),
+        };
+        if !now && self.sync_checked.is_some_and(|at| at.elapsed() < every) {
+            return;
+        }
+        self.sync_checked = Some(Instant::now());
+        let before = std::mem::replace(&mut self.sync_health, check_this_computer());
+        if before.trouble != self.sync_health.trouble
+            && let Err(error) = self.update_lang_buttons()
+        {
+            error!("unable to show the state of syncing: {error}");
+        }
+    }
+
+    /// The first line of the menu, only there when needed.
+    fn update_sync_menu(&self) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DeleteMenu, InsertMenuW, MF_BYCOMMAND, MF_BYPOSITION, MF_STRING,
+        };
+        unsafe {
+            let _ = DeleteMenu(self.popup_menu, ID_SYNC_TROUBLE, MF_BYCOMMAND);
+            if let Some(trouble) = &self.sync_health.trouble {
+                let label = HSTRING::from(format!("❗ {trouble}(&Y)"));
+                let _ = InsertMenuW(
+                    self.popup_menu,
+                    0,
+                    MF_BYPOSITION | MF_STRING,
+                    ID_SYNC_TROUBLE as usize,
+                    &label,
+                );
+            }
+        }
     }
 
     fn handle_keydown(&mut self, context: &ITfContext, ev: SystemKeyboardEvent) -> Result<bool> {
@@ -1050,6 +1096,7 @@ impl ChewingTextService {
                 if matches!(self.cfg.reload_if_needed(), Ok(true)) {
                     let _ = self.update_lang_buttons();
                 }
+                self.check_sync(true);
                 let mut pos = POINT::default();
                 let ret = unsafe {
                     let _ = GetCursorPos(&mut pos);
@@ -1094,6 +1141,7 @@ impl ChewingTextService {
                 }
                 ID_HASHED => open_url("luna-ime-editor://open"),
                 ID_CONFIG => open_url("luna-ime-preferences://config"),
+                ID_SYNC_TROUBLE => open_url("luna-ime-preferences://sync"),
                 ID_OUTPUT_SIMP_CHINESE => {
                     if let Err(error) = self.toggle_simp_chinese() {
                         error!("unable to toggle simplified chinese: {error}");
@@ -1641,7 +1689,15 @@ impl ChewingTextService {
             self.cfg.update_config.current_update_info_url
         );
         let show_dot = !self.cfg.update_config.current_update_info_url.is_empty();
-        match (ThemeDetector::detect_theme(), show_dot) {
+        let theme = ThemeDetector::detect_theme();
+        // Before the new version: that one can wait.
+        if self.sync_health.trouble.is_some() {
+            return match theme {
+                WindowsTheme::Light | WindowsTheme::Unknown => icons.light_alert,
+                WindowsTheme::Dark => icons.dark_alert,
+            };
+        }
+        match (theme, show_dot) {
             (WindowsTheme::Light | WindowsTheme::Unknown, true) => icons.light_dot,
             (WindowsTheme::Light | WindowsTheme::Unknown, false) => icons.light,
             (WindowsTheme::Dark, true) => icons.dark_dot,
@@ -2310,6 +2366,7 @@ impl ChewingTextService {
                 },
             );
         }
+        self.update_sync_menu();
         // Always clickable: "check for updates" normally, "new version available" once found.
         let has_update = !self.cfg.update_config.current_update_info_url.is_empty();
         let label = HSTRING::from(if has_update {

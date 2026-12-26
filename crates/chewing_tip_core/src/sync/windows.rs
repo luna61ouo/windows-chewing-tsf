@@ -23,12 +23,12 @@ use windows_registry::CURRENT_USER;
 use super::{Secret, Syncer};
 use crate::config::{ChewingTsfConfig, Config, ConfigError};
 use crate::shell::program_dir;
+use crate::sync_health::{self, PROGRAM};
 
 /// Arguments of the settings program that sync without opening a window.
-pub const RUN_NOW: &str = "--sync";
+pub const RUN_NOW: &str = sync_health::RUN_NOW;
 pub const RUN_LATER: &str = "--sync-soon";
 
-const PROGRAM: &str = "ChewingPreferences.exe";
 const AT_LOGON: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const NAME: &str = "LunaImeSync";
 

@@ -30,7 +30,8 @@ use serde_json::Value;
 
 use self::caution::{SHORTCUTS, many_deleted, new_texts};
 use self::github::{Account, Github, Place, Token};
-use self::local::{Files, Here, Refused, replace_file};
+pub use self::local::replace_file;
+use self::local::{Files, Here, Refused};
 use self::merge::{
     Changes, Doc, Item, Items, Saved, Values, first_known, merge_doc, stamp, values,
 };
@@ -174,6 +175,8 @@ pub struct Syncer {
     computer: String,
     secret: Box<dyn Secret>,
     github: Github,
+    /// Whether there are settings here to share. The Android version has its own.
+    has_settings: bool,
 }
 
 const STATE: &str = "sync.json";
@@ -205,7 +208,14 @@ impl Syncer {
             computer,
             secret,
             github: Github::default(),
+            has_settings: true,
         }
+    }
+
+    /// Only the words; the settings on GitHub are left as they are.
+    pub fn words_only(mut self) -> Syncer {
+        self.has_settings = false;
+        self
     }
 
     fn load(&self) -> Result<Option<State>, Error> {
@@ -614,7 +624,7 @@ impl Syncer {
             let state = State {
                 account: account.name.clone(),
                 place: place.clone(),
-                include_settings: true,
+                include_settings: self.has_settings,
                 auto_upload: true,
                 last_sync: 0,
                 last_result: String::new(),

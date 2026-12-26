@@ -45,7 +45,7 @@ let
   prefsSrc = builtins.fetchGit {
     url = "https://github.com/luna61ouo/windows-chewing-preferences";
     ref = "luna-main";
-    rev = "463fd793394178a6cef4ca55993397eae83c2d4a";
+    rev = "ddf9794042d407adabf80bdc0df96fc72f483a64";
   };
   # The fork with the English word list and one-line adding.
   editorSrc = builtins.fetchGit {
