@@ -2,27 +2,23 @@
 <!-- Release list for the mixed-input fork; read by the tray "check for updates". -->
 <!-- msi + sha256: one-click update (download, verify SHA-256, run msiexec). notes: one item per line, shown before asking. -->
 <releases>
-  <release version="26.12.842" type="development">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.842-luna10</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.842-luna10/luna-ime-26.12.842.msi</msi>
-    <sha256>971231bf4f4e2d6930570cd358c6af33689baed8418436bc38cd6116d49fdd19</sha256>
+  <release version="26.12.844" type="development">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.844-luna11</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.844-luna11/luna-ime-26.12.844.msi</msi>
+    <sha256>0c1ca9cf782450bc108273556b4456caeae7f29e2f74f9f1dc5a322811e0e1be</sha256>
     <notes>
-      同步更安全：一次少掉很多字，或別台傳來會自動打字的快捷鍵，會先問過你
-      同步頁新增「還原到之前...」和「最近從其他電腦收到的」
-      送出的文字一律去掉換行和看不見的控制字元
-      多台電腦同步的人，請每一台都更新
+      修正：更新輸入法之後，每小時的自動同步會停掉
+      同步停了會自己重新啟動；修不好才在圖示上顯示驚嘆號，按右鍵可以看原因
       更新後，已經開著的程式要關掉重開才會換成新版
     </notes>
   </release>
-  <release version="26.12.842" type="stable">
-    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.842-luna10</url>
-    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.842-luna10/luna-ime-26.12.842.msi</msi>
-    <sha256>971231bf4f4e2d6930570cd358c6af33689baed8418436bc38cd6116d49fdd19</sha256>
+  <release version="26.12.844" type="stable">
+    <url>https://github.com/luna61ouo/windows-chewing-tsf/releases/tag/v26.12.844-luna11</url>
+    <msi>https://github.com/luna61ouo/windows-chewing-tsf/releases/download/v26.12.844-luna11/luna-ime-26.12.844.msi</msi>
+    <sha256>0c1ca9cf782450bc108273556b4456caeae7f29e2f74f9f1dc5a322811e0e1be</sha256>
     <notes>
-      同步更安全：一次少掉很多字，或別台傳來會自動打字的快捷鍵，會先問過你
-      同步頁新增「還原到之前...」和「最近從其他電腦收到的」
-      送出的文字一律去掉換行和看不見的控制字元
-      多台電腦同步的人，請每一台都更新
+      修正：更新輸入法之後，每小時的自動同步會停掉
+      同步停了會自己重新啟動；修不好才在圖示上顯示驚嘆號，按右鍵可以看原因
       更新後，已經開著的程式要關掉重開才會換成新版
     </notes>
   </release>
