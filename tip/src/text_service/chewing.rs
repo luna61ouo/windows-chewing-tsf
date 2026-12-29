@@ -2114,6 +2114,7 @@ impl ChewingTextService {
         let buffer_end = self
             .chewing_editor
             .intervals()
+            .into_iter()
             .map(|it| it.end)
             .max()
             .unwrap_or(0);
